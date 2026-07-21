@@ -11,17 +11,20 @@ import {
   Alert,
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
-import { UNITS, XP_PER_CORRECT, XP_PER_HINT } from '../constants/data';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { UNITS, XP_PER_CORRECT, QUESTIONS_PER_UNIT } from '../constants/data';
+import { COLORS, FONTS, QUESTION_TYPE_LABELS } from '../constants/theme';
 import { generateQuestion, getHint, getExplanation } from '../api/claude';
 import { useAppStore } from '../store/useAppStore';
 import { Question } from '../types';
+import { Button3D } from '../components/ui';
 
 type Phase = 'loading' | 'answering' | 'result';
 
 export default function QuizScreen() {
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
-  const { recordAnswer } = useAppStore();
+  const { state, recordAnswer } = useAppStore();
   const unitId: number = route.params?.unitId ?? 1;
   const unit = UNITS.find((u) => u.id === unitId)!;
 
@@ -91,15 +94,16 @@ export default function QuizScreen() {
   };
 
   const handleNext = () => {
-    const next = questionCount + 1;
-    setQuestionCount(next);
+    setQuestionCount((n) => n + 1);
     loadQuestion();
   };
+
+  const progress = Math.min(((questionCount % QUESTIONS_PER_UNIT) + 1) / QUESTIONS_PER_UNIT, 1);
 
   if (phase === 'loading') {
     return (
       <SafeAreaView style={styles.center}>
-        <ActivityIndicator size="large" color="#6C63FF" />
+        <ActivityIndicator size="large" color={COLORS.primary} />
         <Text style={styles.loadingText}>Claude가 문제를 생성하고 있어요...</Text>
       </SafeAreaView>
     );
@@ -107,34 +111,50 @@ export default function QuizScreen() {
 
   if (!question) return null;
 
+  const choiceResultStyle = (choice: string) => {
+    if (choice.toLowerCase() === question.answer.toLowerCase()) return styles.choiceCorrect;
+    if (choice === userAnswer) return styles.choiceWrong;
+    return null;
+  };
+  const choiceResultTextStyle = (choice: string) => {
+    if (choice.toLowerCase() === question.answer.toLowerCase()) return styles.choiceCorrectText;
+    if (choice === userAnswer) return styles.choiceWrongText;
+    return null;
+  };
+
   return (
     <SafeAreaView style={styles.container}>
+      {/* 상단바: 닫기 + 진행바 + XP */}
+      <View style={styles.topBar}>
+        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8}>
+          <MaterialCommunityIcons name="close" size={26} color={COLORS.muted} />
+        </TouchableOpacity>
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
+        </View>
+        <View style={styles.xpChip}>
+          <MaterialCommunityIcons name="lightning-bolt" size={18} color={COLORS.primary} />
+          <Text style={styles.xpText}>{state.xp}</Text>
+        </View>
+      </View>
+
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {/* Header */}
-        <View style={styles.topBar}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Text style={styles.backText}>← 뒤로</Text>
-          </TouchableOpacity>
-          <Text style={styles.unitLabel}>{unit.icon} {unit.title}</Text>
-          <Text style={styles.countLabel}>#{questionCount + 1}</Text>
-        </View>
+        {phase === 'answering' && (
+          <View style={styles.typeChip}>
+            <Text style={styles.typeChipText}>
+              {QUESTION_TYPE_LABELS[question.type] ?? question.type}
+            </Text>
+          </View>
+        )}
 
-        {/* Question type badge */}
-        <View style={styles.typeBadge}>
-          <Text style={styles.typeBadgeText}>{question.type.replace('_', ' ')}</Text>
-        </View>
+        <Text style={styles.prompt}>{question.prompt}</Text>
+        {question.code && (
+          <View style={styles.codeBox}>
+            <Text style={styles.codeText}>{question.code}</Text>
+          </View>
+        )}
 
-        {/* Question */}
-        <View style={styles.card}>
-          <Text style={styles.prompt}>{question.prompt}</Text>
-          {question.code && (
-            <View style={styles.codeBox}>
-              <Text style={styles.codeText}>{question.code}</Text>
-            </View>
-          )}
-        </View>
-
-        {/* Choices or TextInput */}
+        {/* 풀기: 선택지 / 주관식 입력 */}
         {phase === 'answering' && (
           <>
             {question.choices ? (
@@ -144,9 +164,12 @@ export default function QuizScreen() {
                     key={i}
                     style={[styles.choiceBtn, userAnswer === choice && styles.choiceSelected]}
                     onPress={() => setUserAnswer(choice)}
+                    activeOpacity={0.8}
                   >
-                    <Text style={[styles.choiceText, userAnswer === choice && styles.choiceTextSelected]}>
-                      {String.fromCharCode(65 + i)}. {choice}
+                    <Text
+                      style={[styles.choiceText, userAnswer === choice && styles.choiceTextSelected]}
+                    >
+                      {choice}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -155,186 +178,286 @@ export default function QuizScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="답을 입력하세요..."
-                placeholderTextColor="#9E9E9E"
+                placeholderTextColor={COLORS.faint}
                 value={userAnswer}
                 onChangeText={setUserAnswer}
                 multiline
               />
             )}
 
-            {/* Hint */}
             {hint ? (
               <View style={styles.hintBox}>
-                <Text style={styles.hintLabel}>💡 힌트</Text>
+                <View style={styles.hintHeader}>
+                  <MaterialCommunityIcons name="lightbulb" size={18} color={COLORS.warning} />
+                  <Text style={styles.hintLabel}>힌트</Text>
+                </View>
                 <Text style={styles.hintText}>{hint}</Text>
               </View>
-            ) : (
-              <TouchableOpacity style={styles.hintBtn} onPress={handleHint} disabled={loadingHint}>
-                {loadingHint ? (
-                  <ActivityIndicator size="small" color="#FF9800" />
-                ) : (
-                  <Text style={styles.hintBtnText}>💡 힌트 보기 ({XP_PER_HINT} XP)</Text>
-                )}
-              </TouchableOpacity>
-            )}
-
-            <TouchableOpacity
-              style={[styles.submitBtn, !userAnswer && styles.submitBtnDisabled]}
-              onPress={handleSubmit}
-              disabled={!userAnswer}
-            >
-              <Text style={styles.submitText}>정답 제출</Text>
-            </TouchableOpacity>
+            ) : null}
           </>
         )}
 
-        {/* Result */}
+        {/* 결과: 선택지가 결과 스타일로 */}
         {phase === 'result' && (
-          <View>
-            <View style={[styles.resultCard, isCorrect ? styles.correctCard : styles.wrongCard]}>
-              <Text style={styles.resultEmoji}>{isCorrect ? '🎉' : '😅'}</Text>
-              <Text style={styles.resultTitle}>{isCorrect ? '정답!' : '오답'}</Text>
-              <Text style={styles.resultXp}>{isCorrect ? `+${XP_PER_CORRECT} XP` : '다음엔 파이팅!'}</Text>
-              <Text style={styles.answerLabel}>정답: <Text style={styles.answerText}>{question.answer}</Text></Text>
-            </View>
+          <>
+            {question.choices ? (
+              <View style={styles.choices}>
+                {question.choices.map((choice, i) => {
+                  const isAnswer = choice.toLowerCase() === question.answer.toLowerCase();
+                  const isMine = choice === userAnswer;
+                  if (!isAnswer && !isMine) {
+                    return (
+                      <View key={i} style={styles.choiceBtn}>
+                        <Text style={styles.choiceText}>{choice}</Text>
+                      </View>
+                    );
+                  }
+                  return (
+                    <View key={i} style={[styles.choiceBtn, choiceResultStyle(choice)]}>
+                      <Text style={[styles.choiceText, choiceResultTextStyle(choice)]}>{choice}</Text>
+                      <MaterialCommunityIcons
+                        name={isAnswer ? 'check-circle' : 'close-circle'}
+                        size={22}
+                        color={isAnswer ? COLORS.success : COLORS.danger}
+                      />
+                    </View>
+                  );
+                })}
+              </View>
+            ) : (
+              <View style={[styles.choiceBtn, isCorrect ? styles.choiceCorrect : styles.choiceWrong]}>
+                <Text style={[styles.choiceText, isCorrect ? styles.choiceCorrectText : styles.choiceWrongText]}>
+                  {userAnswer}
+                </Text>
+                <MaterialCommunityIcons
+                  name={isCorrect ? 'check-circle' : 'close-circle'}
+                  size={22}
+                  color={isCorrect ? COLORS.success : COLORS.danger}
+                />
+              </View>
+            )}
 
-            <View style={styles.explanationBox}>
-              <Text style={styles.explanationLabel}>📖 해설</Text>
+            <View style={styles.explanationCard}>
+              <View style={styles.explanationHeader}>
+                <MaterialCommunityIcons name="school" size={18} color={COLORS.primary} />
+                <Text style={styles.explanationTitle}>해설</Text>
+              </View>
               {loadingExplanation ? (
-                <ActivityIndicator size="small" color="#6C63FF" />
+                <ActivityIndicator size="small" color={COLORS.primary} />
               ) : (
                 <Text style={styles.explanationText}>{explanation}</Text>
               )}
             </View>
-
-            <TouchableOpacity style={styles.nextBtn} onPress={handleNext}>
-              <Text style={styles.nextText}>다음 문제 →</Text>
-            </TouchableOpacity>
-          </View>
+          </>
         )}
       </ScrollView>
+
+      {/* 하단 고정 영역 */}
+      <View style={styles.bottomArea}>
+        {phase === 'answering' ? (
+          <View style={styles.bottomRow}>
+            {!hintUsed && (
+              <TouchableOpacity style={styles.hintBtn} onPress={handleHint} disabled={loadingHint} activeOpacity={0.8}>
+                {loadingHint ? (
+                  <ActivityIndicator size="small" color={COLORS.warning} />
+                ) : (
+                  <>
+                    <MaterialCommunityIcons name="lightbulb" size={20} color={COLORS.warning} />
+                    <Text style={styles.hintBtnText}>힌트 −2</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+            <Button3D
+              color={COLORS.primary}
+              shadowColor={COLORS.primaryDark}
+              radius={16}
+              onPress={handleSubmit}
+              disabled={!userAnswer.trim()}
+              style={styles.submitWrap}
+            >
+              <View style={styles.submitBtn}>
+                <Text style={styles.submitText}>확인</Text>
+              </View>
+            </Button3D>
+          </View>
+        ) : (
+          <>
+            <View style={[styles.resultBanner, isCorrect ? styles.resultBannerCorrect : styles.resultBannerWrong]}>
+              <View
+                style={[
+                  styles.resultCircle,
+                  isCorrect
+                    ? { backgroundColor: COLORS.success, boxShadow: `0 4px 0 ${COLORS.successDark}` }
+                    : { backgroundColor: COLORS.danger, boxShadow: `0 4px 0 ${COLORS.dangerDark}` },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  name={isCorrect ? 'party-popper' : 'close-circle'}
+                  size={28}
+                  color="#fff"
+                />
+              </View>
+              <View style={styles.resultInfo}>
+                <Text style={[styles.resultTitle, { color: isCorrect ? COLORS.successDark : COLORS.dangerDark }]}>
+                  {isCorrect ? '정답!' : '오답'}
+                </Text>
+                <Text style={[styles.resultSub, { color: isCorrect ? COLORS.successDark : COLORS.dangerDark }]}>
+                  {isCorrect ? `+${XP_PER_CORRECT} XP` : `정답: ${question.answer}`}
+                </Text>
+              </View>
+            </View>
+            <Button3D
+              color={isCorrect ? COLORS.success : COLORS.danger}
+              shadowColor={isCorrect ? COLORS.successDark : COLORS.dangerDark}
+              radius={16}
+              onPress={handleNext}
+            >
+              <View style={styles.submitBtn}>
+                <Text style={styles.submitText}>계속하기</Text>
+              </View>
+            </Button3D>
+          </>
+        )}
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F7FA' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F5F7FA', gap: 16 },
-  loadingText: { fontSize: 16, color: '#6C63FF', fontWeight: '600' },
-  scroll: { padding: 16, gap: 14 },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 4,
+    backgroundColor: COLORS.bg,
+    gap: 16,
   },
-  backBtn: { padding: 4 },
-  backText: { color: '#6C63FF', fontWeight: '600', fontSize: 15 },
-  unitLabel: { fontSize: 15, fontWeight: '700', color: '#1A1A2E' },
-  countLabel: { fontSize: 14, color: '#9E9E9E', fontWeight: '600' },
-  typeBadge: {
+  loadingText: { fontSize: 15, color: COLORS.primary, fontFamily: FONTS.bold },
+  topBar: {
+    paddingTop: 18,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  progressTrack: {
+    flex: 1,
+    height: 14,
+    backgroundColor: COLORS.border,
+    borderRadius: 7,
+    overflow: 'hidden',
+  },
+  progressFill: { height: 14, backgroundColor: COLORS.primary, borderRadius: 7 },
+  xpChip: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  xpText: { fontSize: 13, fontFamily: FONTS.black, color: COLORS.ink },
+  scroll: { padding: 20, gap: 14 },
+  typeChip: {
     alignSelf: 'flex-start',
-    backgroundColor: '#E8E4FF',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
-  typeBadgeText: { color: '#6C63FF', fontSize: 12, fontWeight: '700' },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 18,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
+  typeChipText: {
+    color: COLORS.primaryDark,
+    fontSize: 12,
+    fontFamily: FONTS.black,
+    letterSpacing: 0.48,
   },
-  prompt: { fontSize: 17, color: '#1A1A2E', lineHeight: 26, fontWeight: '500' },
-  codeBox: {
-    marginTop: 12,
-    backgroundColor: '#1A1A2E',
-    borderRadius: 10,
-    padding: 14,
-  },
-  codeText: { fontFamily: 'monospace', color: '#A8FF78', fontSize: 13, lineHeight: 20 },
+  prompt: { fontFamily: FONTS.title, fontSize: 21, color: COLORS.ink, lineHeight: 30 },
+  codeBox: { backgroundColor: COLORS.ink, borderRadius: 18, padding: 16 },
+  codeText: { fontFamily: 'monospace', color: COLORS.code, fontSize: 14, lineHeight: 22 },
   choices: { gap: 10 },
   choiceBtn: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 14,
+    backgroundColor: COLORS.surface,
     borderWidth: 2,
-    borderColor: '#E8ECF0',
+    borderBottomWidth: 4,
+    borderColor: COLORS.border,
+    borderRadius: 16,
+    paddingVertical: 15,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  choiceSelected: { borderColor: '#6C63FF', backgroundColor: '#F0EEFF' },
-  choiceText: { fontSize: 15, color: '#444' },
-  choiceTextSelected: { color: '#6C63FF', fontWeight: '700' },
+  choiceText: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.ink, flexShrink: 1 },
+  choiceSelected: { backgroundColor: COLORS.primaryTint, borderColor: COLORS.primary },
+  choiceTextSelected: { color: COLORS.primaryDark, fontFamily: FONTS.black },
+  choiceCorrect: { backgroundColor: COLORS.successTint, borderColor: COLORS.success },
+  choiceCorrectText: { color: COLORS.successDark, fontFamily: FONTS.black },
+  choiceWrong: { backgroundColor: COLORS.dangerTint, borderColor: COLORS.danger },
+  choiceWrongText: { color: COLORS.dangerDark, fontFamily: FONTS.black },
   input: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 14,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    padding: 15,
     fontSize: 15,
-    color: '#1A1A2E',
+    fontFamily: FONTS.medium,
+    color: COLORS.ink,
     borderWidth: 2,
-    borderColor: '#E8ECF0',
-    minHeight: 80,
+    borderColor: COLORS.border,
+    minHeight: 100,
     textAlignVertical: 'top',
   },
-  hintBtn: {
-    alignSelf: 'center',
-    borderWidth: 1.5,
-    borderColor: '#FF9800',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  hintBtnText: { color: '#FF9800', fontWeight: '600', fontSize: 14 },
   hintBox: {
-    backgroundColor: '#FFF8E1',
-    borderRadius: 12,
-    padding: 14,
-    borderLeftWidth: 4,
-    borderLeftColor: '#FF9800',
-  },
-  hintLabel: { fontWeight: '700', color: '#FF9800', marginBottom: 4 },
-  hintText: { color: '#5D4037', lineHeight: 22 },
-  submitBtn: {
-    backgroundColor: '#6C63FF',
-    borderRadius: 14,
-    padding: 16,
-    alignItems: 'center',
-  },
-  submitBtnDisabled: { backgroundColor: '#C5C0F5' },
-  submitText: { color: '#fff', fontSize: 17, fontWeight: '700' },
-  resultCard: {
+    backgroundColor: COLORS.warningTint,
+    borderWidth: 2,
+    borderColor: COLORS.warningBorder,
     borderRadius: 16,
-    padding: 20,
-    alignItems: 'center',
+    padding: 14,
     gap: 6,
   },
-  correctCard: { backgroundColor: '#E8F5E9' },
-  wrongCard: { backgroundColor: '#FFEBEE' },
-  resultEmoji: { fontSize: 40 },
-  resultTitle: { fontSize: 22, fontWeight: '800', color: '#1A1A2E' },
-  resultXp: { fontSize: 16, fontWeight: '600', color: '#6C63FF' },
-  answerLabel: { fontSize: 14, color: '#555' },
-  answerText: { fontWeight: '700', color: '#1A1A2E' },
-  explanationBox: {
-    backgroundColor: '#fff',
+  hintHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  hintLabel: { fontFamily: FONTS.black, fontSize: 14, color: COLORS.warningText },
+  hintText: { color: COLORS.body, lineHeight: 21, fontSize: 14, fontFamily: FONTS.regular },
+  bottomArea: { padding: 20, paddingTop: 10, gap: 14 },
+  bottomRow: { flexDirection: 'row', gap: 10 },
+  hintBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderBottomWidth: 4,
+    borderColor: COLORS.warning,
     borderRadius: 16,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+  },
+  hintBtnText: { fontSize: 14, fontFamily: FONTS.black, color: COLORS.warningText },
+  submitWrap: { flex: 1 },
+  submitBtn: { paddingVertical: 15, alignItems: 'center' },
+  submitText: { color: '#fff', fontSize: 16, fontFamily: FONTS.black },
+  resultBanner: {
+    borderRadius: 22,
+    padding: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  resultBannerCorrect: { backgroundColor: COLORS.successTint },
+  resultBannerWrong: { backgroundColor: COLORS.dangerTint },
+  resultCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resultInfo: { flex: 1 },
+  resultTitle: { fontFamily: FONTS.title, fontSize: 20 },
+  resultSub: { fontSize: 13, fontFamily: FONTS.bold, opacity: 0.75, marginTop: 2 },
+  explanationCard: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 18,
     padding: 16,
-    marginTop: 14,
-    minHeight: 60,
     gap: 8,
   },
-  explanationLabel: { fontWeight: '700', fontSize: 15, color: '#1A1A2E' },
-  explanationText: { color: '#444', lineHeight: 22 },
-  nextBtn: {
-    backgroundColor: '#1A1A2E',
-    borderRadius: 14,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  nextText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  explanationHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  explanationTitle: { fontSize: 14, fontFamily: FONTS.black, color: COLORS.ink },
+  explanationText: { fontSize: 14, color: COLORS.body, lineHeight: 22, fontFamily: FONTS.regular },
 });

@@ -1,107 +1,135 @@
 import React from 'react';
-import { View, Text, ScrollView, StyleSheet, SafeAreaView } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, SafeAreaView, TouchableOpacity } from 'react-native';
 import Svg, { Polyline, Line, Text as SvgText, Circle } from 'react-native-svg';
+import { useNavigation } from '@react-navigation/native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAppStore } from '../store/useAppStore';
-import { UNITS, QUESTIONS_PER_UNIT } from '../constants/data';
+import { UNITS, QUESTIONS_PER_UNIT, BADGES } from '../constants/data';
+import { COLORS, FONTS, BADGE_ICONS } from '../constants/theme';
+import { ScreenHeader, StatCard } from '../components/ui';
 
-const CHART_W = 320;
-const CHART_H = 140;
-const PAD = 30;
+const CHART_W = 330;
+const CHART_H = 150;
+const PAD_X = 30;
+const PAD_TOP = 30;
+const PAD_BOTTOM = 35;
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 function getLast7Days() {
-  const days: string[] = [];
+  const days: { date: string; label: string }[] = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
-    days.push(d.toISOString().split('T')[0]);
+    days.push({
+      date: d.toISOString().split('T')[0],
+      label: i === 0 ? '오늘' : WEEKDAYS[d.getDay()],
+    });
   }
   return days;
 }
 
 export default function DashScreen() {
+  const navigation = useNavigation<any>();
   const { state } = useAppStore();
   const days = getLast7Days();
 
-  // XP line chart data
   const xpByDay = days.map((d) => {
-    const rec = state.dailyRecords.find((r) => r.date === d);
+    const rec = state.dailyRecords.find((r) => r.date === d.date);
     return rec?.xp ?? 0;
   });
   const maxXp = Math.max(...xpByDay, 1);
 
-  const linePoints = xpByDay
-    .map((xp, i) => {
-      const x = PAD + (i / 6) * (CHART_W - PAD * 2);
-      const y = CHART_H - PAD - (xp / maxXp) * (CHART_H - PAD * 2);
-      return `${x},${y}`;
-    })
-    .join(' ');
+  const pointFor = (xp: number, i: number) => {
+    const x = PAD_X + (i / 6) * (CHART_W - PAD_X * 2);
+    const y = CHART_H - PAD_BOTTOM - (xp / maxXp) * (CHART_H - PAD_TOP - PAD_BOTTOM);
+    return { x, y };
+  };
+  const linePoints = xpByDay.map((xp, i) => {
+    const { x, y } = pointFor(xp, i);
+    return `${x},${y}`;
+  }).join(' ');
 
-  // Unit bar chart
   const unitStats = UNITS.map((u) => {
     const p = state.unitProgress[u.id];
     const accuracy = p && p.completed > 0 ? Math.round((p.correct / p.completed) * 100) : 0;
     const progress = p ? Math.min(Math.round((p.completed / QUESTIONS_PER_UNIT) * 100), 100) : 0;
-    return { unit: u, accuracy, progress, unlocked: p?.unlocked ?? false };
+    return { unit: u, accuracy, progress, unlocked: p?.unlocked ?? false, completed: p?.completed ?? 0 };
   });
 
-  // Weak units (unlocked, accuracy < 60)
-  const weakUnits = unitStats.filter((s) => s.unlocked && s.unit.id > 0 && s.accuracy < 60 && s.accuracy > 0);
+  const weakUnits = unitStats.filter((s) => s.unlocked && s.completed > 0 && s.accuracy < 70);
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={styles.header}>대시보드 📊</Text>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScreenHeader sub="이번 주 학습 기록" title="기록" />
 
-        {/* Summary cards */}
-        <View style={styles.summaryRow}>
-          <View style={[styles.summaryCard, { backgroundColor: '#6C63FF' }]}>
-            <Text style={styles.summaryValue}>{state.xp}</Text>
-            <Text style={styles.summaryLabel}>총 XP</Text>
-          </View>
-          <View style={[styles.summaryCard, { backgroundColor: '#FF9800' }]}>
-            <Text style={styles.summaryValue}>Lv.{state.level}</Text>
-            <Text style={styles.summaryLabel}>레벨</Text>
-          </View>
-          <View style={[styles.summaryCard, { backgroundColor: '#F44336' }]}>
-            <Text style={styles.summaryValue}>{state.streak}🔥</Text>
-            <Text style={styles.summaryLabel}>연속 학습</Text>
-          </View>
-          <View style={[styles.summaryCard, { backgroundColor: '#4CAF50' }]}>
-            <Text style={styles.summaryValue}>{state.badges.length}</Text>
-            <Text style={styles.summaryLabel}>배지</Text>
-          </View>
+        {/* 스탯 4칸 */}
+        <View style={styles.statsRow}>
+          <StatCard icon="lightning-bolt" iconColor={COLORS.primary} value={String(state.xp)} label="총 XP" />
+          <StatCard icon="star" iconColor={COLORS.warning} value={`Lv.${state.level}`} label="레벨" />
+          <StatCard icon="fire" iconColor={COLORS.flame} value={`${state.streak}일`} label="연속" />
+          <StatCard icon="medal" iconColor={COLORS.success} value={`${state.badges.length}개`} label="배지" />
         </View>
 
-        {/* 7-day XP line chart */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>📈 7일 XP 추이</Text>
+        {/* 7일 XP 차트 */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>7일 XP 추이</Text>
           <View style={styles.chartBox}>
             <Svg width={CHART_W} height={CHART_H}>
-              {/* Grid lines */}
               {[0, 0.5, 1].map((ratio, i) => {
-                const y = CHART_H - PAD - ratio * (CHART_H - PAD * 2);
+                const y = CHART_H - PAD_BOTTOM - ratio * (CHART_H - PAD_TOP - PAD_BOTTOM);
                 return (
-                  <Line key={i} x1={PAD} y1={y} x2={CHART_W - PAD} y2={y} stroke="#E8ECF0" strokeWidth={1} />
+                  <Line
+                    key={i}
+                    x1={PAD_X}
+                    y1={y}
+                    x2={CHART_W - PAD_X}
+                    y2={y}
+                    stroke={COLORS.border}
+                    strokeWidth={1.5}
+                  />
                 );
               })}
-              {/* Line */}
               {xpByDay.some((v) => v > 0) && (
-                <Polyline points={linePoints} fill="none" stroke="#6C63FF" strokeWidth={2.5} strokeLinejoin="round" />
+                <Polyline
+                  points={linePoints}
+                  fill="none"
+                  stroke={COLORS.primary}
+                  strokeWidth={3}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
               )}
-              {/* Dots */}
               {xpByDay.map((xp, i) => {
-                const x = PAD + (i / 6) * (CHART_W - PAD * 2);
-                const y = CHART_H - PAD - (xp / maxXp) * (CHART_H - PAD * 2);
-                return <Circle key={i} cx={x} cy={y} r={4} fill="#6C63FF" />;
-              })}
-              {/* X labels */}
-              {days.map((d, i) => {
-                const x = PAD + (i / 6) * (CHART_W - PAD * 2);
-                const label = d.slice(5);
+                const { x, y } = pointFor(xp, i);
+                const isToday = i === 6;
                 return (
-                  <SvgText key={i} x={x} y={CHART_H - 4} fontSize={9} fill="#9E9E9E" textAnchor="middle">
-                    {label}
+                  <Circle
+                    key={i}
+                    cx={x}
+                    cy={y}
+                    r={isToday ? 5.5 : 4.5}
+                    fill={isToday ? COLORS.primary : '#fff'}
+                    stroke={COLORS.primary}
+                    strokeWidth={3}
+                  />
+                );
+              })}
+              {days.map((d, i) => {
+                const x = PAD_X + (i / 6) * (CHART_W - PAD_X * 2);
+                const isToday = i === 6;
+                return (
+                  <SvgText
+                    key={i}
+                    x={x}
+                    y={CHART_H - 10}
+                    fontSize={10}
+                    fontWeight={isToday ? '900' : '700'}
+                    fill={isToday ? COLORS.primary : COLORS.faint}
+                    textAnchor="middle"
+                  >
+                    {d.label}
                   </SvgText>
                 );
               })}
@@ -109,48 +137,79 @@ export default function DashScreen() {
           </View>
         </View>
 
-        {/* Unit accuracy bar chart */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>📚 단원별 정답률</Text>
-          {unitStats.map(({ unit, accuracy, progress, unlocked }) => (
+        {/* 단원별 정답률 */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>단원별 정답률</Text>
+          {unitStats.map(({ unit, accuracy, unlocked, completed }) => (
             <View key={unit.id} style={styles.barRow}>
-              <Text style={styles.barLabel}>{unit.icon} {unit.title}</Text>
+              <Text style={[styles.barLabel, !unlocked && styles.barLabelLocked]} numberOfLines={1}>
+                {unit.title}
+              </Text>
               <View style={styles.barTrack}>
-                <View style={[styles.barFill, { width: `${accuracy}%`, backgroundColor: unlocked ? '#6C63FF' : '#E8ECF0' }]} />
+                {unlocked && completed > 0 && (
+                  <View
+                    style={[
+                      styles.barFill,
+                      {
+                        width: `${accuracy}%`,
+                        backgroundColor: accuracy >= 90 ? COLORS.success : COLORS.primary,
+                      },
+                    ]}
+                  />
+                )}
               </View>
-              <Text style={styles.barPct}>{unlocked ? `${accuracy}%` : '🔒'}</Text>
+              {unlocked ? (
+                <Text style={styles.barPct}>{completed > 0 ? `${accuracy}%` : '-'}</Text>
+              ) : (
+                <View style={styles.barLock}>
+                  <MaterialCommunityIcons name="lock" size={14} color={COLORS.faint} />
+                </View>
+              )}
             </View>
           ))}
         </View>
 
-        {/* Weak units */}
-        {weakUnits.length > 0 && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>⚠️ 취약 단원</Text>
-            {weakUnits.map(({ unit, accuracy }) => (
-              <View key={unit.id} style={styles.weakCard}>
-                <Text style={styles.weakIcon}>{unit.icon}</Text>
-                <View style={styles.weakInfo}>
-                  <Text style={styles.weakTitle}>{unit.title}</Text>
-                  <Text style={styles.weakAccuracy}>정답률 {accuracy}% — 더 연습이 필요해요!</Text>
-                </View>
-              </View>
-            ))}
+        {/* 취약 단원 */}
+        {weakUnits.map(({ unit, accuracy }) => (
+          <View key={unit.id} style={styles.weakCard}>
+            <View style={styles.weakIconBox}>
+              <MaterialCommunityIcons name="exclamation-thick" size={22} color={COLORS.ink} />
+            </View>
+            <View style={styles.weakInfo}>
+              <Text style={styles.weakTitle}>{unit.title}이 약해요</Text>
+              <Text style={styles.weakSub}>정답률 {accuracy}% · 복습을 추천해요</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.reviewBtn}
+              onPress={() => navigation.navigate('Home', { screen: 'Quiz', params: { unitId: unit.id } })}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.reviewBtnText}>복습</Text>
+            </TouchableOpacity>
           </View>
-        )}
+        ))}
 
-        {/* Badges */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>🏅 획득한 배지</Text>
+        {/* 획득한 배지 */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>획득한 배지</Text>
           {state.badges.length === 0 ? (
             <Text style={styles.noBadge}>아직 배지가 없어요. 퀴즈를 풀어보세요!</Text>
           ) : (
-            <View style={styles.badgeGrid}>
-              {state.badges.map((b) => (
-                <View key={b} style={styles.badge}>
-                  <Text style={styles.badgeText}>{b}</Text>
-                </View>
-              ))}
+            <View style={styles.badgeWrap}>
+              {state.badges.map((id) => {
+                const badge = BADGES.find((b) => b.id === id);
+                const iconInfo = BADGE_ICONS[id];
+                return (
+                  <View key={id} style={styles.badgeChip}>
+                    <MaterialCommunityIcons
+                      name={(iconInfo?.icon ?? 'star') as any}
+                      size={16}
+                      color={iconInfo?.color ?? COLORS.warning}
+                    />
+                    <Text style={styles.badgeText}>{badge?.name ?? id}</Text>
+                  </View>
+                );
+              })}
             </View>
           )}
         </View>
@@ -160,56 +219,75 @@ export default function DashScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F7FA' },
-  scroll: { padding: 16, gap: 16 },
-  header: { fontSize: 24, fontWeight: '800', color: '#1A1A2E', marginBottom: 4 },
-  summaryRow: { flexDirection: 'row', gap: 10 },
-  summaryCard: {
-    flex: 1,
-    borderRadius: 14,
-    padding: 12,
-    alignItems: 'center',
-    gap: 4,
-  },
-  summaryValue: { fontSize: 18, fontWeight: '800', color: '#fff' },
-  summaryLabel: { fontSize: 11, color: 'rgba(255,255,255,0.85)', fontWeight: '600' },
-  section: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  scroll: { paddingBottom: 20 },
+  statsRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginTop: 18 },
+  card: {
+    marginHorizontal: 20,
+    marginTop: 14,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 22,
     padding: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
     gap: 12,
   },
-  sectionTitle: { fontSize: 17, fontWeight: '700', color: '#1A1A2E' },
+  cardTitle: { fontFamily: FONTS.title, fontSize: 16, color: COLORS.ink },
   chartBox: { alignItems: 'center' },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  barLabel: { width: 80, fontSize: 11, color: '#444', fontWeight: '500' },
-  barTrack: { flex: 1, height: 10, backgroundColor: '#E8ECF0', borderRadius: 5, overflow: 'hidden' },
-  barFill: { height: 10, borderRadius: 5 },
-  barPct: { width: 36, fontSize: 12, color: '#6C63FF', fontWeight: '700', textAlign: 'right' },
+  barLabel: { width: 92, fontSize: 12, color: COLORS.body, fontFamily: FONTS.bold },
+  barLabelLocked: { color: COLORS.faint },
+  barTrack: {
+    flex: 1,
+    height: 12,
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  barFill: { height: 12, borderRadius: 6 },
+  barPct: { width: 36, fontSize: 12, color: COLORS.ink, fontFamily: FONTS.black, textAlign: 'right' },
+  barLock: { width: 36, alignItems: 'flex-end' },
   weakCard: {
+    marginHorizontal: 20,
+    marginTop: 14,
+    backgroundColor: COLORS.warningTint,
+    borderWidth: 2,
+    borderColor: COLORS.warningBorder,
+    borderRadius: 22,
+    padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF3E0',
-    borderRadius: 10,
-    padding: 12,
     gap: 12,
   },
-  weakIcon: { fontSize: 28 },
-  weakInfo: { flex: 1 },
-  weakTitle: { fontSize: 15, fontWeight: '700', color: '#1A1A2E' },
-  weakAccuracy: { fontSize: 13, color: '#FF9800', marginTop: 2 },
-  noBadge: { fontSize: 14, color: '#9E9E9E' },
-  badgeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  badge: {
-    backgroundColor: '#E8E4FF',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+  weakIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    backgroundColor: COLORS.warning,
+    boxShadow: `0 3px 0 ${COLORS.warningDark}`,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  badgeText: { color: '#6C63FF', fontWeight: '700', fontSize: 13 },
+  weakInfo: { flex: 1 },
+  weakTitle: { fontSize: 14, fontFamily: FONTS.black, color: COLORS.ink },
+  weakSub: { fontSize: 12, color: COLORS.warningDeep, marginTop: 2, fontFamily: FONTS.bold },
+  reviewBtn: {
+    backgroundColor: COLORS.ink,
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+  },
+  reviewBtnText: { fontSize: 13, fontFamily: FONTS.black, color: '#fff' },
+  noBadge: { fontSize: 14, color: COLORS.muted, fontFamily: FONTS.regular },
+  badgeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  badgeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  badgeText: { fontSize: 13, fontFamily: FONTS.black, color: COLORS.primaryDark },
 });

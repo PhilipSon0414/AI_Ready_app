@@ -9,10 +9,13 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAppStore } from '../store/useAppStore';
 import { UNITS } from '../constants/data';
+import { COLORS, FONTS, UNIT_ICONS } from '../constants/theme';
 import { getExplanation } from '../api/claude';
 import { WrongAnswer } from '../types';
+import { ScreenHeader } from '../components/ui';
 
 export default function ReviewScreen() {
   const { state, removeWrongAnswer } = useAppStore();
@@ -38,7 +41,7 @@ export default function ReviewScreen() {
   };
 
   const handleDelete = (id: string) => {
-    Alert.alert('삭제', '이 오답을 오답 노트에서 제거할까요?', [
+    Alert.alert('삭제', '이 오답을 오답노트에서 제거할까요?', [
       { text: '취소', style: 'cancel' },
       { text: '삭제', style: 'destructive', onPress: () => removeWrongAnswer(id) },
     ]);
@@ -48,12 +51,20 @@ export default function ReviewScreen() {
     const unit = UNITS.find((u) => u.id === item.question.unitId);
     const isExpanded = expandedId === item.id;
     const isLoading = loading === item.id;
-    const date = new Date(item.timestamp).toLocaleDateString('ko-KR');
+    const d = new Date(item.timestamp);
+    const date = `${d.getMonth() + 1}월 ${d.getDate()}일`;
 
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <Text style={styles.unitTag}>{unit?.icon} {unit?.title}</Text>
+          <View style={styles.unitTag}>
+            <MaterialCommunityIcons
+              name={(UNIT_ICONS[item.question.unitId] ?? 'code-json') as any}
+              size={16}
+              color={COLORS.primary}
+            />
+            <Text style={styles.unitTagText}>{unit?.title}</Text>
+          </View>
           <Text style={styles.date}>{date}</Text>
         </View>
         <Text style={styles.question}>{item.question.prompt}</Text>
@@ -63,13 +74,13 @@ export default function ReviewScreen() {
           </View>
         )}
         <View style={styles.answerRow}>
-          <View style={styles.answerChip}>
-            <Text style={styles.answerLabel}>내 답: </Text>
-            <Text style={styles.wrongAnswer}>{item.userAnswer}</Text>
+          <View style={[styles.answerChip, styles.wrongChip]}>
+            <MaterialCommunityIcons name="close-circle" size={16} color={COLORS.danger} />
+            <Text style={styles.wrongAnswer} numberOfLines={1}>{item.userAnswer}</Text>
           </View>
-          <View style={styles.answerChip}>
-            <Text style={styles.answerLabel}>정답: </Text>
-            <Text style={styles.correctAnswer}>{item.question.answer}</Text>
+          <View style={[styles.answerChip, styles.correctChip]}>
+            <MaterialCommunityIcons name="check-circle" size={16} color={COLORS.success} />
+            <Text style={styles.correctAnswer} numberOfLines={1}>{item.question.answer}</Text>
           </View>
         </View>
 
@@ -84,17 +95,23 @@ export default function ReviewScreen() {
         <View style={styles.actions}>
           <TouchableOpacity
             style={styles.aiBtn}
-            onPress={() => isExpanded ? setExpandedId(null) : handleAiExplain(item)}
+            onPress={() => (isExpanded ? setExpandedId(null) : handleAiExplain(item))}
             disabled={isLoading}
+            activeOpacity={0.8}
           >
             {isLoading ? (
-              <ActivityIndicator size="small" color="#6C63FF" />
+              <ActivityIndicator size="small" color={COLORS.primaryDark} />
+            ) : isExpanded ? (
+              <Text style={styles.aiBtnText}>닫기</Text>
             ) : (
-              <Text style={styles.aiBtnText}>{isExpanded ? '닫기' : '🤖 AI 해설'}</Text>
+              <>
+                <MaterialCommunityIcons name="robot-outline" size={18} color={COLORS.primaryDark} />
+                <Text style={styles.aiBtnText}>AI 해설</Text>
+              </>
             )}
           </TouchableOpacity>
-          <TouchableOpacity style={styles.deleteBtn} onPress={() => handleDelete(item.id)}>
-            <Text style={styles.deleteBtnText}>삭제</Text>
+          <TouchableOpacity style={styles.deleteBtn} onPress={() => handleDelete(item.id)} activeOpacity={0.8}>
+            <MaterialCommunityIcons name="trash-can-outline" size={18} color={COLORS.faint} />
           </TouchableOpacity>
         </View>
       </View>
@@ -103,13 +120,18 @@ export default function ReviewScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>오답 노트 📝</Text>
-        <Text style={styles.count}>{state.wrongAnswers.length}개</Text>
-      </View>
+      <ScreenHeader
+        sub="다시 보면 실력이 돼요"
+        title="오답노트"
+        right={
+          <View style={styles.countChip}>
+            <Text style={styles.countText}>{state.wrongAnswers.length}개</Text>
+          </View>
+        }
+      />
       {state.wrongAnswers.length === 0 ? (
         <View style={styles.empty}>
-          <Text style={styles.emptyEmoji}>🎉</Text>
+          <MaterialCommunityIcons name="party-popper" size={56} color={COLORS.primary} />
           <Text style={styles.emptyTitle}>오답이 없어요!</Text>
           <Text style={styles.emptySubtitle}>퀴즈를 풀면 틀린 문제가 여기에 쌓여요.</Text>
         </View>
@@ -126,71 +148,74 @@ export default function ReviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F7FA' },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E8ECF0',
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  countChip: {
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
   },
-  headerTitle: { fontSize: 22, fontWeight: '800', color: '#1A1A2E' },
-  count: { fontSize: 16, fontWeight: '700', color: '#6C63FF' },
-  list: { padding: 16, gap: 12 },
+  countText: { fontSize: 14, fontFamily: FONTS.black, color: COLORS.primaryDark },
+  list: { padding: 20, paddingTop: 18, gap: 12 },
   card: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 22,
     padding: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
-    gap: 10,
+    gap: 12,
   },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  unitTag: { fontSize: 12, fontWeight: '600', color: '#6C63FF' },
-  date: { fontSize: 12, color: '#9E9E9E' },
-  question: { fontSize: 15, color: '#1A1A2E', lineHeight: 22 },
-  codeBox: { backgroundColor: '#1A1A2E', borderRadius: 8, padding: 10 },
-  codeText: { fontFamily: 'monospace', color: '#A8FF78', fontSize: 12 },
-  answerRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
-  answerChip: { flexDirection: 'row', alignItems: 'center' },
-  answerLabel: { fontSize: 13, color: '#9E9E9E' },
-  wrongAnswer: { fontSize: 13, fontWeight: '700', color: '#F44336' },
-  correctAnswer: { fontSize: 13, fontWeight: '700', color: '#4CAF50' },
-  explanationBox: {
-    backgroundColor: '#F0EEFF',
-    borderRadius: 10,
-    padding: 12,
-    borderLeftWidth: 3,
-    borderLeftColor: '#6C63FF',
+  unitTag: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  unitTagText: { fontSize: 12, fontFamily: FONTS.black, color: COLORS.primaryDark },
+  date: { fontSize: 12, color: COLORS.faint, fontFamily: FONTS.bold },
+  question: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.ink, lineHeight: 22 },
+  codeBox: { backgroundColor: COLORS.ink, borderRadius: 14, padding: 12 },
+  codeText: { fontFamily: 'monospace', color: COLORS.code, fontSize: 13 },
+  answerRow: { flexDirection: 'row', gap: 8 },
+  answerChip: {
+    flex: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  explanationText: { fontSize: 14, color: '#333', lineHeight: 21 },
-  actions: { flexDirection: 'row', gap: 10 },
+  wrongChip: { backgroundColor: COLORS.dangerTint },
+  correctChip: { backgroundColor: COLORS.successTint },
+  wrongAnswer: { fontSize: 13, fontFamily: FONTS.black, color: COLORS.dangerDark, flexShrink: 1 },
+  correctAnswer: { fontSize: 13, fontFamily: FONTS.black, color: COLORS.successDark, flexShrink: 1 },
+  explanationBox: {
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  explanationText: { fontSize: 13, color: COLORS.explanationText, lineHeight: 20, fontFamily: FONTS.regular },
+  actions: { flexDirection: 'row', gap: 8 },
   aiBtn: {
     flex: 1,
-    backgroundColor: '#F0EEFF',
-    borderRadius: 10,
-    padding: 10,
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 14,
+    paddingVertical: 11,
+    flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 38,
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 42,
+  },
+  aiBtnText: { color: COLORS.primaryDark, fontFamily: FONTS.black, fontSize: 14 },
+  deleteBtn: {
+    width: 48,
+    backgroundColor: COLORS.bg,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 14,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  aiBtnText: { color: '#6C63FF', fontWeight: '700', fontSize: 14 },
-  deleteBtn: {
-    backgroundColor: '#FFEBEE',
-    borderRadius: 10,
-    paddingHorizontal: 16,
-    padding: 10,
-    alignItems: 'center',
-  },
-  deleteBtnText: { color: '#F44336', fontWeight: '700', fontSize: 14 },
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
-  emptyEmoji: { fontSize: 60 },
-  emptyTitle: { fontSize: 20, fontWeight: '700', color: '#1A1A2E' },
-  emptySubtitle: { fontSize: 14, color: '#9E9E9E' },
+  emptyTitle: { fontSize: 20, fontFamily: FONTS.title, color: COLORS.ink },
+  emptySubtitle: { fontSize: 14, color: COLORS.muted, fontFamily: FONTS.regular },
 });

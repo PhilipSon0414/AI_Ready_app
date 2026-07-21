@@ -2,130 +2,187 @@ import React from 'react';
 import {
   View,
   Text,
-  FlatList,
+  ScrollView,
   TouchableOpacity,
   StyleSheet,
   SafeAreaView,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { UNITS, QUESTIONS_PER_UNIT } from '../constants/data';
+import { COLORS, FONTS, UNIT_ICONS } from '../constants/theme';
 import { useAppStore } from '../store/useAppStore';
-
-const LEVEL_COLOR: Record<string, string> = {
-  beginner: '#4CAF50',
-  intermediate: '#FF9800',
-  advanced: '#F44336',
-};
+import { Button3D, ScreenHeader, StatCard, ProgressRing } from '../components/ui';
 
 export default function UnitsScreen() {
   const navigation = useNavigation<any>();
   const { state } = useAppStore();
 
-  const renderUnit = ({ item }: { item: (typeof UNITS)[0] }) => {
-    const progress = state.unitProgress[item.id];
-    const isUnlocked = progress?.unlocked ?? false;
-    const completed = progress?.completed ?? 0;
-    const correct = progress?.correct ?? 0;
+  const unitStats = UNITS.map((u) => {
+    const p = state.unitProgress[u.id];
+    const completed = p?.completed ?? 0;
+    const correct = p?.correct ?? 0;
     const pct = Math.min(Math.round((completed / QUESTIONS_PER_UNIT) * 100), 100);
     const accuracy = completed > 0 ? Math.round((correct / completed) * 100) : 0;
+    return { unit: u, unlocked: p?.unlocked ?? false, completed, pct, accuracy };
+  });
 
-    return (
-      <TouchableOpacity
-        style={[styles.card, !isUnlocked && styles.locked]}
-        onPress={() => isUnlocked && navigation.navigate('Quiz', { unitId: item.id })}
-        activeOpacity={isUnlocked ? 0.7 : 1}
-      >
-        <View style={styles.cardHeader}>
-          <Text style={styles.icon}>{isUnlocked ? item.icon : '🔒'}</Text>
-          <View style={styles.cardInfo}>
-            <Text style={[styles.title, !isUnlocked && styles.lockedText]}>{item.title}</Text>
-            <Text style={styles.subtitle}>{item.subtitle}</Text>
-            <View style={styles.tagRow}>
-              <View style={[styles.tag, { backgroundColor: LEVEL_COLOR[item.level] }]}>
-                <Text style={styles.tagText}>{item.level}</Text>
-              </View>
-              {completed > 0 && (
-                <Text style={styles.accuracy}>정답률 {accuracy}%</Text>
-              )}
-            </View>
-          </View>
-          {isUnlocked && (
-            <View style={styles.pctBox}>
-              <Text style={styles.pctText}>{pct}%</Text>
-            </View>
-          )}
-        </View>
-        {isUnlocked && (
-          <View style={styles.barBg}>
-            <View style={[styles.barFill, { width: `${pct}%` }]} />
-          </View>
-        )}
-      </TouchableOpacity>
-    );
-  };
+  // 진행 중 단원: 잠금 해제됐지만 아직 완료(100%)하지 않은 첫 단원. 모두 완료면 마지막 해제 단원.
+  const current =
+    unitStats.find((s) => s.unlocked && s.pct < 100) ??
+    [...unitStats].reverse().find((s) => s.unlocked) ??
+    unitStats[0];
+  const remaining = Math.max(QUESTIONS_PER_UNIT - current.completed, 0);
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>AI Ready 🐍</Text>
-        <View style={styles.xpBadge}>
-          <Text style={styles.xpText}>Lv.{state.level} · {state.xp} XP</Text>
-        </View>
-      </View>
-      <FlatList
-        data={UNITS}
-        keyExtractor={(item) => String(item.id)}
-        renderItem={renderUnit}
-        contentContainerStyle={styles.list}
+      <ScreenHeader
+        sub={state.streak > 0 ? `${state.streak}일째 달리는 중` : '오늘부터 시작!'}
+        title="오늘도 한 문제!"
+        right={
+          <Button3D color={COLORS.warning} shadowColor={COLORS.warningDark} radius={16}>
+            <View style={styles.flameBox}>
+              <MaterialCommunityIcons name="fire" size={24} color={COLORS.ink} />
+            </View>
+          </Button3D>
+        }
       />
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* 히어로 카드 — 진행 중 단원 */}
+        <Button3D
+          color={COLORS.primary}
+          shadowColor={COLORS.primaryDark}
+          radius={26}
+          shadowHeight={6}
+          onPress={() => navigation.navigate('Quiz', { unitId: current.unit.id })}
+        >
+          <View style={styles.hero}>
+            <View style={styles.heroTop}>
+              <ProgressRing
+                size={64}
+                strokeWidth={6}
+                progress={current.pct / 100}
+                color="#fff"
+                trackColor="rgba(255,255,255,.25)"
+              />
+              <View style={styles.heroInfo}>
+                <Text style={styles.heroLabel}>진행 중 · PART {current.unit.id}</Text>
+                <Text style={styles.heroTitle}>{current.unit.title}</Text>
+                <Text style={styles.heroSub}>
+                  {current.completed > 0
+                    ? `정답률 ${current.accuracy}% · ${remaining}문제 남음`
+                    : current.unit.subtitle}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.heroCta}>
+              <Text style={styles.heroCtaText}>이어서 풀기</Text>
+            </View>
+          </View>
+        </Button3D>
+
+        {/* 스탯 3칸 */}
+        <View style={styles.statsRow}>
+          <StatCard icon="lightning-bolt" iconColor={COLORS.primary} value={String(state.xp)} label="XP" />
+          <StatCard icon="fire" iconColor={COLORS.flame} value={`${state.streak}일`} label="연속" />
+          <StatCard icon="medal" iconColor={COLORS.warning} value={`${state.badges.length}개`} label="배지" />
+        </View>
+
+        {/* 전체 단원 그리드 */}
+        <Text style={styles.sectionTitle}>전체 단원</Text>
+        <View style={styles.grid}>
+          {unitStats.map(({ unit, unlocked, pct, completed }) => {
+            const isCurrent = unit.id === current.unit.id && unlocked;
+            const isDone = unlocked && pct >= 100;
+            return (
+              <TouchableOpacity
+                key={unit.id}
+                style={[
+                  styles.tile,
+                  isCurrent && styles.tileCurrent,
+                  !unlocked && styles.tileLocked,
+                ]}
+                activeOpacity={unlocked ? 0.7 : 1}
+                onPress={() => unlocked && navigation.navigate('Quiz', { unitId: unit.id })}
+              >
+                <View style={styles.tileHeader}>
+                  <MaterialCommunityIcons
+                    name={UNIT_ICONS[unit.id] as any}
+                    size={24}
+                    color={unlocked ? COLORS.primary : COLORS.muted}
+                  />
+                  {isDone ? (
+                    <MaterialCommunityIcons name="check-circle" size={20} color={COLORS.success} />
+                  ) : unlocked ? (
+                    <Text style={styles.tilePct}>{pct}%</Text>
+                  ) : (
+                    <MaterialCommunityIcons name="lock" size={20} color={COLORS.faint} />
+                  )}
+                </View>
+                <Text style={[styles.tileTitle, !unlocked && styles.tileTitleLocked]} numberOfLines={1}>
+                  {unit.title}
+                </Text>
+                <View style={styles.tileBarTrack}>
+                  {unlocked && completed > 0 && (
+                    <View
+                      style={[
+                        styles.tileBarFill,
+                        { width: `${pct}%`, backgroundColor: isDone ? COLORS.success : COLORS.primary },
+                      ]}
+                    />
+                  )}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F7FA' },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E8ECF0',
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  flameBox: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  scroll: { padding: 20, paddingTop: 18, gap: 14 },
+  hero: { padding: 20, gap: 16 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  heroInfo: { flex: 1 },
+  heroLabel: {
+    fontSize: 12,
+    fontFamily: FONTS.bold,
+    color: 'rgba(255,255,255,.7)',
+    letterSpacing: 0.72,
   },
-  headerTitle: { fontSize: 22, fontWeight: '800', color: '#1A1A2E' },
-  xpBadge: {
-    backgroundColor: '#6C63FF',
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  xpText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  list: { padding: 16, gap: 12 },
-  card: {
+  heroTitle: { fontFamily: FONTS.title, fontSize: 21, color: '#fff', marginTop: 2 },
+  heroSub: { fontSize: 13, fontFamily: FONTS.regular, color: 'rgba(255,255,255,.75)', marginTop: 2 },
+  heroCta: {
     backgroundColor: '#fff',
     borderRadius: 16,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
+    paddingVertical: 13,
+    alignItems: 'center',
+    boxShadow: '0 4px 0 rgba(0,0,0,.15)',
   },
-  locked: { opacity: 0.5 },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
-  icon: { fontSize: 36, marginRight: 14 },
-  cardInfo: { flex: 1 },
-  title: { fontSize: 17, fontWeight: '700', color: '#1A1A2E', marginBottom: 2 },
-  lockedText: { color: '#9E9E9E' },
-  subtitle: { fontSize: 13, color: '#666', marginBottom: 6 },
-  tagRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tag: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
-  tagText: { color: '#fff', fontSize: 11, fontWeight: '600' },
-  accuracy: { fontSize: 12, color: '#6C63FF', fontWeight: '600' },
-  pctBox: { marginLeft: 8 },
-  pctText: { fontSize: 16, fontWeight: '800', color: '#6C63FF' },
-  barBg: { height: 6, backgroundColor: '#E8ECF0', borderRadius: 3, overflow: 'hidden' },
-  barFill: { height: 6, backgroundColor: '#6C63FF', borderRadius: 3 },
+  heroCtaText: { color: COLORS.primaryDark, fontSize: 15, fontFamily: FONTS.black },
+  statsRow: { flexDirection: 'row', gap: 10 },
+  sectionTitle: { fontFamily: FONTS.title, fontSize: 17, color: COLORS.ink, marginTop: 4 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tile: {
+    width: '48%',
+    flexGrow: 1,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 18,
+    padding: 14,
+    gap: 8,
+  },
+  tileCurrent: { borderColor: COLORS.primary },
+  tileLocked: { opacity: 0.6 },
+  tileHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  tilePct: { fontSize: 12, fontFamily: FONTS.black, color: COLORS.primary },
+  tileTitle: { fontSize: 14, fontFamily: FONTS.black, color: COLORS.ink },
+  tileTitleLocked: { color: COLORS.muted },
+  tileBarTrack: { height: 6, backgroundColor: COLORS.primaryTint, borderRadius: 3, overflow: 'hidden' },
+  tileBarFill: { height: 6, borderRadius: 3 },
 });
