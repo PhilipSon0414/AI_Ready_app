@@ -1,7 +1,10 @@
 import React from 'react';
 import { View, Text, ScrollView, StyleSheet, SafeAreaView } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAppStore } from '../store/useAppStore';
 import { UNITS, BADGES, LEVEL_XP_THRESHOLD } from '../constants/data';
+import { COLORS, FONTS, UNIT_ICONS, BADGE_ICONS } from '../constants/theme';
+import { ScreenHeader } from '../components/ui';
 
 export default function StatsScreen() {
   const { state } = useAppStore();
@@ -12,98 +15,97 @@ export default function StatsScreen() {
   const xpToNext = LEVEL_XP_THRESHOLD - (state.xp % LEVEL_XP_THRESHOLD);
   const levelProgress = ((state.xp % LEVEL_XP_THRESHOLD) / LEVEL_XP_THRESHOLD) * 100;
 
+  const stats: { value: string; label: string }[] = [
+    { value: String(state.xp), label: '총 XP' },
+    { value: String(totalAnswered), label: '푼 문제' },
+    { value: String(totalCorrect), label: '정답' },
+    { value: `${overallAccuracy}%`, label: '정답률' },
+    { value: `${state.streak}일`, label: '연속 학습' },
+    { value: String(state.wrongAnswers.length), label: '오답 누적' },
+  ];
+
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={styles.header}>내 통계 🏆</Text>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ScreenHeader sub="차곡차곡 쌓이는 중" title="내 통계" />
 
-        {/* Level progress */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>레벨 진행도</Text>
+        {/* 레벨 카드 */}
+        <View style={styles.levelCard}>
           <View style={styles.levelRow}>
-            <Text style={styles.levelNum}>Lv.{state.level}</Text>
-            <View style={styles.lvBarBg}>
-              <View style={[styles.lvBarFill, { width: `${levelProgress}%` }]} />
+            <View style={styles.levelTitleRow}>
+              <MaterialCommunityIcons name="star" size={24} color={COLORS.warning} />
+              <Text style={styles.levelTitle}>레벨 {state.level}</Text>
             </View>
-            <Text style={styles.levelNum}>Lv.{state.level + 1}</Text>
+            <Text style={styles.levelSub}>다음 레벨까지 {xpToNext} XP</Text>
           </View>
-          <Text style={styles.xpToNext}>다음 레벨까지 {xpToNext} XP</Text>
-        </View>
-
-        {/* Overall stats */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>전체 학습 통계</Text>
-          <View style={styles.statsGrid}>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{state.xp}</Text>
-              <Text style={styles.statLabel}>총 XP</Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{totalAnswered}</Text>
-              <Text style={styles.statLabel}>총 문제 수</Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{totalCorrect}</Text>
-              <Text style={styles.statLabel}>정답 수</Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{overallAccuracy}%</Text>
-              <Text style={styles.statLabel}>전체 정답률</Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{state.streak}🔥</Text>
-              <Text style={styles.statLabel}>연속 학습일</Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statValue}>{state.wrongAnswers.length}</Text>
-              <Text style={styles.statLabel}>오답 누적</Text>
-            </View>
+          <View style={styles.levelBarTrack}>
+            <View style={[styles.levelBarFill, { width: `${levelProgress}%` }]} />
           </View>
         </View>
 
-        {/* Unit details */}
+        {/* 스탯 그리드 3열 ×2행 */}
+        <View style={styles.statsGrid}>
+          {stats.map((s) => (
+            <View key={s.label} style={styles.statCell}>
+              <Text style={styles.statValue}>{s.value}</Text>
+              <Text style={styles.statLabel}>{s.label}</Text>
+            </View>
+          ))}
+        </View>
+
+        {/* 단원별 상세 */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>단원별 상세</Text>
           {UNITS.map((u) => {
             const p = state.unitProgress[u.id];
             const unlocked = p?.unlocked ?? false;
             const accuracy = p && p.completed > 0 ? Math.round((p.correct / p.completed) * 100) : 0;
+            const good = accuracy >= 70;
             return (
-              <View key={u.id} style={styles.unitRow}>
-                <Text style={styles.unitIcon}>{unlocked ? u.icon : '🔒'}</Text>
+              <View key={u.id} style={[styles.unitRow, !unlocked && styles.unitRowLocked]}>
+                <MaterialCommunityIcons
+                  name={UNIT_ICONS[u.id] as any}
+                  size={22}
+                  color={unlocked ? COLORS.primary : COLORS.muted}
+                />
                 <View style={styles.unitInfo}>
-                  <Text style={[styles.unitName, !unlocked && styles.locked]}>{u.title}</Text>
-                  {unlocked && p ? (
-                    <Text style={styles.unitStat}>
-                      {p.correct}/{p.completed} 정답 · 정답률 {accuracy}%
-                    </Text>
-                  ) : (
-                    <Text style={styles.unitStat}>잠금</Text>
-                  )}
+                  <Text style={[styles.unitName, !unlocked && styles.unitNameLocked]}>{u.title}</Text>
+                  <Text style={styles.unitStat}>
+                    {unlocked && p ? `${p.correct}/${p.completed} 정답` : '잠금'}
+                  </Text>
                 </View>
-                {unlocked && (
-                  <View style={[styles.accuracyBadge, { backgroundColor: accuracy >= 70 ? '#E8F5E9' : '#FFEBEE' }]}>
-                    <Text style={[styles.accuracyText, { color: accuracy >= 70 ? '#4CAF50' : '#F44336' }]}>
+                {unlocked && p && p.completed > 0 ? (
+                  <View style={[styles.accuracyChip, good ? styles.accuracyGood : styles.accuracyBad]}>
+                    <Text style={[styles.accuracyText, { color: good ? COLORS.successDark : COLORS.dangerDark }]}>
                       {accuracy}%
                     </Text>
                   </View>
-                )}
+                ) : !unlocked ? (
+                  <MaterialCommunityIcons name="lock" size={18} color={COLORS.faint} />
+                ) : null}
               </View>
             );
           })}
         </View>
 
-        {/* Badges */}
+        {/* 배지 컬렉션 */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>배지 컬렉션</Text>
-          <View style={styles.badgesGrid}>
+          <View style={styles.badgeGrid}>
             {BADGES.map((badge) => {
               const earned = state.badges.includes(badge.id);
+              const iconInfo = BADGE_ICONS[badge.id];
               return (
                 <View key={badge.id} style={[styles.badgeItem, !earned && styles.badgeLocked]}>
-                  <Text style={[styles.badgeIcon, !earned && styles.badgeIconLocked]}>{badge.icon}</Text>
+                  <MaterialCommunityIcons
+                    name={(iconInfo?.icon ?? 'star') as any}
+                    size={28}
+                    color={earned ? iconInfo?.color ?? COLORS.warning : COLORS.faint}
+                  />
                   <Text style={[styles.badgeName, !earned && styles.badgeNameLocked]}>{badge.name}</Text>
-                  <Text style={styles.badgeCondition}>{badge.condition}</Text>
+                  <Text style={[styles.badgeCondition, !earned && styles.badgeConditionLocked]}>
+                    {badge.condition}
+                  </Text>
                 </View>
               );
             })}
@@ -115,51 +117,83 @@ export default function StatsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F7FA' },
-  scroll: { padding: 16, gap: 14 },
-  header: { fontSize: 24, fontWeight: '800', color: '#1A1A2E', marginBottom: 4 },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  scroll: { paddingBottom: 20 },
+  levelCard: {
+    marginHorizontal: 20,
+    marginTop: 18,
+    backgroundColor: COLORS.primary,
+    borderRadius: 26,
+    padding: 20,
     gap: 12,
+    boxShadow: `0 6px 0 ${COLORS.primaryDark}`,
   },
-  cardTitle: { fontSize: 17, fontWeight: '700', color: '#1A1A2E' },
-  levelRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  levelNum: { fontSize: 14, fontWeight: '700', color: '#6C63FF', width: 40, textAlign: 'center' },
-  lvBarBg: { flex: 1, height: 12, backgroundColor: '#E8ECF0', borderRadius: 6, overflow: 'hidden' },
-  lvBarFill: { height: 12, backgroundColor: '#6C63FF', borderRadius: 6 },
-  xpToNext: { fontSize: 13, color: '#9E9E9E', textAlign: 'center' },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  statItem: { width: '30%', alignItems: 'center', gap: 4 },
-  statValue: { fontSize: 22, fontWeight: '800', color: '#6C63FF' },
-  statLabel: { fontSize: 11, color: '#9E9E9E', fontWeight: '600', textAlign: 'center' },
+  levelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  levelTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  levelTitle: { fontFamily: FONTS.title, fontSize: 20, color: '#fff' },
+  levelSub: { fontSize: 13, fontFamily: FONTS.bold, color: 'rgba(255,255,255,.75)' },
+  levelBarTrack: {
+    height: 14,
+    backgroundColor: 'rgba(255,255,255,.25)',
+    borderRadius: 7,
+    overflow: 'hidden',
+  },
+  levelBarFill: { height: 14, backgroundColor: COLORS.warning, borderRadius: 7 },
+  statsGrid: {
+    marginHorizontal: 20,
+    marginTop: 14,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  statCell: {
+    width: '31%',
+    flexGrow: 1,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    gap: 2,
+  },
+  statValue: { fontSize: 20, fontFamily: FONTS.black, color: COLORS.ink },
+  statLabel: { fontSize: 11, fontFamily: FONTS.bold, color: COLORS.muted },
+  card: {
+    marginHorizontal: 20,
+    marginTop: 14,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 22,
+    padding: 16,
+    gap: 14,
+  },
+  cardTitle: { fontFamily: FONTS.title, fontSize: 16, color: COLORS.ink },
   unitRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  unitIcon: { fontSize: 24 },
+  unitRowLocked: { opacity: 0.55 },
   unitInfo: { flex: 1 },
-  unitName: { fontSize: 14, fontWeight: '600', color: '#1A1A2E' },
-  locked: { color: '#9E9E9E' },
-  unitStat: { fontSize: 12, color: '#9E9E9E', marginTop: 2 },
-  accuracyBadge: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
-  accuracyText: { fontSize: 13, fontWeight: '700' },
-  badgesGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  unitName: { fontSize: 14, fontFamily: FONTS.black, color: COLORS.ink },
+  unitNameLocked: { color: COLORS.muted },
+  unitStat: { fontSize: 12, color: COLORS.muted, marginTop: 1, fontFamily: FONTS.regular },
+  accuracyChip: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
+  accuracyGood: { backgroundColor: COLORS.successTint },
+  accuracyBad: { backgroundColor: COLORS.dangerTint },
+  accuracyText: { fontSize: 13, fontFamily: FONTS.black },
+  badgeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   badgeItem: {
-    width: '46%',
-    backgroundColor: '#F0EEFF',
-    borderRadius: 12,
-    padding: 12,
+    width: '47%',
+    flexGrow: 1,
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 16,
+    padding: 14,
     alignItems: 'center',
     gap: 4,
   },
-  badgeLocked: { backgroundColor: '#F5F5F5' },
-  badgeIcon: { fontSize: 28 },
-  badgeIconLocked: { opacity: 0.3 },
-  badgeName: { fontSize: 13, fontWeight: '700', color: '#6C63FF', textAlign: 'center' },
-  badgeNameLocked: { color: '#9E9E9E' },
-  badgeCondition: { fontSize: 11, color: '#9E9E9E', textAlign: 'center' },
+  badgeLocked: { backgroundColor: COLORS.badgeLockedBg, opacity: 0.6 },
+  badgeName: { fontSize: 13, fontFamily: FONTS.black, color: COLORS.ink, textAlign: 'center' },
+  badgeNameLocked: { color: COLORS.muted },
+  badgeCondition: { fontSize: 11, color: COLORS.muted, textAlign: 'center', fontFamily: FONTS.bold },
+  badgeConditionLocked: { color: COLORS.faint },
 });

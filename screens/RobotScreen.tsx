@@ -8,13 +8,15 @@ import {
   StyleSheet,
   SafeAreaView,
   Modal,
-  Animated,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
 } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { callRobotClaude, RobotMessage } from '../api/robot';
 import { MISSIONS, Mission, CommandCard } from '../constants/robotMissions';
+import { COLORS, FONTS, MISSION_ICONS } from '../constants/theme';
+import { Button3D, ScreenHeader } from '../components/ui';
 
 type Stage = 'select' | 'playing' | 'success';
 type InputMode = 'block' | 'text';
@@ -32,7 +34,6 @@ export default function RobotScreen() {
   const [availableCards, setAvailableCards] = useState<CommandCard[]>([]);
   const [queuedCards, setQueuedCards] = useState<CommandCard[]>([]);
   const scrollRef = useRef<ScrollView>(null);
-  const fadeAnim = useRef(new Animated.Value(0)).current;
 
   const startMission = useCallback((mission: Mission) => {
     setCurrentMission(mission);
@@ -47,8 +48,7 @@ export default function RobotScreen() {
     setQueuedCards([]);
     setTextInput('');
     setStage('playing');
-    Animated.timing(fadeAnim, { toValue: 1, duration: 400, useNativeDriver: true }).start();
-  }, [fadeAnim]);
+  }, []);
 
   const addCardToQueue = useCallback((card: CommandCard) => {
     setQueuedCards((prev) => [...prev, { ...card, id: `${card.id}_${Date.now()}` }]);
@@ -56,15 +56,6 @@ export default function RobotScreen() {
 
   const removeCardFromQueue = useCallback((idx: number) => {
     setQueuedCards((prev) => prev.filter((_, i) => i !== idx));
-  }, []);
-
-  const moveCard = useCallback((from: number, to: number) => {
-    setQueuedCards((prev) => {
-      const arr = [...prev];
-      const [item] = arr.splice(from, 1);
-      arr.splice(to, 0, item);
-      return arr;
-    });
   }, []);
 
   const sendCommands = useCallback(async () => {
@@ -120,30 +111,45 @@ export default function RobotScreen() {
   if (stage === 'select') {
     return (
       <SafeAreaView style={styles.container}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>🤖 바보 로봇</Text>
-          <Text style={styles.headerSub}>Level 0 · 컴퓨팅 사고력</Text>
-        </View>
+        <ScreenHeader
+          sub="Level 0 · 컴퓨팅 사고력"
+          title="바보 로봇"
+          right={
+            <View style={styles.headerIconBox}>
+              <MaterialCommunityIcons name="robot" size={26} color={COLORS.primary} />
+            </View>
+          }
+        />
         <ScrollView contentContainerStyle={styles.missionList}>
+          {/* 인트로 카드 */}
           <View style={styles.introBox}>
-            <Text style={styles.introTitle}>컴퓨터는 왜 내 말을 못 알아들을까?</Text>
+            <Text style={styles.introTitle}>컴퓨터는 왜{'\n'}내 말을 못 알아들을까?</Text>
             <Text style={styles.introDesc}>
-              바보 로봇에게 명령을 내리며{'\n'}알고리즘 사고력을 키워보세요!
+              명령을 100% 그대로만 실행하는 로봇에게 미션을 시켜보며 알고리즘 사고를 배워요.
             </Text>
           </View>
-          {MISSIONS.map((m) => (
-            <TouchableOpacity key={m.id} style={styles.missionCard} onPress={() => startMission(m)}>
-              <Text style={styles.missionEmoji}>{m.icon}</Text>
-              <View style={styles.missionInfo}>
-                <Text style={styles.missionTitle}>{m.title}</Text>
-                <Text style={styles.missionDesc}>{m.shortDesc}</Text>
-                <View style={styles.levelBadge}>
-                  <Text style={styles.levelText}>Stage {m.stage}</Text>
+          {MISSIONS.map((m) => {
+            const iconInfo = MISSION_ICONS[m.id] ?? MISSION_ICONS.sandwich;
+            return (
+              <TouchableOpacity
+                key={m.id}
+                style={styles.missionCard}
+                onPress={() => startMission(m)}
+                activeOpacity={0.8}
+              >
+                <View style={[styles.missionIconBox, { backgroundColor: iconInfo.bg }]}>
+                  <MaterialCommunityIcons name={iconInfo.icon as any} size={28} color={iconInfo.color} />
                 </View>
-              </View>
-              <Text style={styles.arrow}>▶</Text>
-            </TouchableOpacity>
-          ))}
+                <View style={styles.missionInfo}>
+                  <Text style={styles.missionTitle}>{m.title}</Text>
+                  <Text style={styles.missionDesc}>{iconInfo.concepts ?? m.shortDesc}</Text>
+                </View>
+                <View style={styles.stageChip}>
+                  <Text style={styles.stageChipText}>STAGE {m.stage}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
       </SafeAreaView>
     );
@@ -151,33 +157,35 @@ export default function RobotScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => setStage('select')} style={styles.backBtn}>
-          <Text style={styles.backText}>← 목록</Text>
+      {/* 헤더 */}
+      <View style={styles.playHeader}>
+        <TouchableOpacity onPress={() => setStage('select')} hitSlop={8}>
+          <MaterialCommunityIcons name="arrow-left" size={24} color={COLORS.muted} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{currentMission?.icon} {currentMission?.title}</Text>
-        <TouchableOpacity onPress={resetMission}>
-          <Text style={styles.resetText}>↺ 리셋</Text>
+        <Text style={styles.playTitle}>{currentMission?.title}</Text>
+        <TouchableOpacity onPress={resetMission} hitSlop={8}>
+          <MaterialCommunityIcons name="restart" size={24} color={COLORS.danger} />
         </TouchableOpacity>
       </View>
 
-      {/* Mode toggle */}
-      <View style={styles.modeRow}>
+      {/* 모드 토글 — 세그먼트 컨트롤 */}
+      <View style={styles.segmentTrack}>
         <TouchableOpacity
-          style={[styles.modeBtn, inputMode === 'block' && styles.modeBtnActive]}
+          style={[styles.segment, inputMode === 'block' && styles.segmentActive]}
           onPress={() => setInputMode('block')}
+          activeOpacity={0.8}
         >
-          <Text style={[styles.modeBtnText, inputMode === 'block' && styles.modeBtnTextActive]}>
-            🧩 블록 코딩
+          <Text style={[styles.segmentText, inputMode === 'block' && styles.segmentTextActive]}>
+            블록 코딩
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.modeBtn, inputMode === 'text' && styles.modeBtnActive]}
+          style={[styles.segment, inputMode === 'text' && styles.segmentActive]}
           onPress={() => setInputMode('text')}
+          activeOpacity={0.8}
         >
-          <Text style={[styles.modeBtnText, inputMode === 'text' && styles.modeBtnTextActive]}>
-            ✏️ 직접 입력
+          <Text style={[styles.segmentText, inputMode === 'text' && styles.segmentTextActive]}>
+            직접 입력
           </Text>
         </TouchableOpacity>
       </View>
@@ -186,51 +194,54 @@ export default function RobotScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* Chat area */}
+        {/* 채팅 영역 */}
         <ScrollView
           ref={scrollRef}
           style={styles.chat}
           contentContainerStyle={styles.chatContent}
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
         >
-          {messages.map((msg, i) => (
-            <View key={i} style={[styles.bubble, msg.role === 'user' ? styles.userBubble : styles.robotBubble]}>
-              {msg.role === 'robot' && <Text style={styles.robotLabel}>🤖 바보 로봇</Text>}
-              <Text style={[styles.bubbleText, msg.role === 'user' && styles.userBubbleText]}>
-                {msg.text}
-              </Text>
-            </View>
-          ))}
+          {messages.map((msg, i) =>
+            msg.role === 'robot' ? (
+              <View key={i} style={styles.robotRow}>
+                <View style={styles.robotAvatar}>
+                  <MaterialCommunityIcons name="robot" size={20} color={COLORS.primary} />
+                </View>
+                <View
+                  style={[
+                    styles.robotBubble,
+                    /오류|⚠️/.test(msg.text) && styles.robotBubbleError,
+                  ]}
+                >
+                  <Text style={styles.bubbleText}>{msg.text}</Text>
+                </View>
+              </View>
+            ) : (
+              <View key={i} style={styles.userBubble}>
+                <Text style={styles.userBubbleText}>{msg.text}</Text>
+              </View>
+            )
+          )}
           {loading && (
-            <View style={styles.robotBubble}>
-              <ActivityIndicator size="small" color="#6C63FF" />
-              <Text style={styles.loadingText}>실행 중...</Text>
+            <View style={styles.robotRow}>
+              <View style={styles.robotAvatar}>
+                <MaterialCommunityIcons name="robot" size={20} color={COLORS.primary} />
+              </View>
+              <View style={styles.robotBubble}>
+                <ActivityIndicator size="small" color={COLORS.primary} />
+                <Text style={styles.loadingText}>실행 중...</Text>
+              </View>
             </View>
           )}
         </ScrollView>
 
-        {/* Command history sidebar hint */}
-        {commandHistory.length > 0 && (
-          <View style={styles.historyBar}>
-            <Text style={styles.historyLabel}>📋 명령 히스토리 ({commandHistory.length}줄)</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {commandHistory.map((cmd, i) => (
-                <View key={i} style={styles.historyChip}>
-                  <Text style={styles.historyChipText}>{i + 1}. {cmd}</Text>
-                </View>
-              ))}
-            </ScrollView>
-          </View>
-        )}
-
-        {/* Input area */}
+        {/* 입력 패널 */}
         {inputMode === 'block' ? (
           <BlockInput
             availableCards={availableCards}
             queuedCards={queuedCards}
             onAddCard={addCardToQueue}
             onRemoveCard={removeCardFromQueue}
-            onMoveCard={moveCard}
             onSend={sendCommands}
             loading={loading}
           />
@@ -244,23 +255,36 @@ export default function RobotScreen() {
         )}
       </KeyboardAvoidingView>
 
-      {/* Success Modal */}
+      {/* 성공 모달 */}
       <Modal visible={showSuccessModal} transparent animationType="fade">
         <View style={styles.modalOverlay}>
           <View style={styles.modalBox}>
-            <Text style={styles.modalEmoji}>🎉</Text>
+            <View style={styles.modalIconCircle}>
+              <MaterialCommunityIcons name="party-popper" size={34} color="#fff" />
+            </View>
             <Text style={styles.modalTitle}>미션 클리어!</Text>
-            <Text style={styles.modalConceptLabel}>💡 오늘 배운 컴퓨팅 개념</Text>
+            <Text style={styles.modalConceptLabel}>오늘 배운 컴퓨팅 개념</Text>
             <Text style={styles.modalConcept}>{successConcept}</Text>
-            <TouchableOpacity
-              style={styles.modalBtn}
-              onPress={() => { setShowSuccessModal(false); setStage('select'); }}
+            <Button3D
+              color={COLORS.primary}
+              shadowColor={COLORS.primaryDark}
+              radius={16}
+              onPress={() => {
+                setShowSuccessModal(false);
+                setStage('select');
+              }}
+              style={{ alignSelf: 'stretch' }}
             >
-              <Text style={styles.modalBtnText}>다음 미션 도전!</Text>
-            </TouchableOpacity>
+              <View style={styles.modalBtnInner}>
+                <Text style={styles.modalBtnText}>다음 미션 도전!</Text>
+              </View>
+            </Button3D>
             <TouchableOpacity
               style={styles.modalSecondBtn}
-              onPress={() => { setShowSuccessModal(false); resetMission(); }}
+              onPress={() => {
+                setShowSuccessModal(false);
+                resetMission();
+              }}
             >
               <Text style={styles.modalSecondBtnText}>다시 풀어보기</Text>
             </TouchableOpacity>
@@ -271,13 +295,12 @@ export default function RobotScreen() {
   );
 }
 
-/* ─── Block Input Component ─── */
+/* ─── 블록 코딩 입력 패널 ─── */
 function BlockInput({
   availableCards,
   queuedCards,
   onAddCard,
   onRemoveCard,
-  onMoveCard,
   onSend,
   loading,
 }: {
@@ -285,68 +308,62 @@ function BlockInput({
   queuedCards: CommandCard[];
   onAddCard: (card: CommandCard) => void;
   onRemoveCard: (idx: number) => void;
-  onMoveCard: (from: number, to: number) => void;
   onSend: () => void;
   loading: boolean;
 }) {
   return (
-    <View style={styles.blockPanel}>
-      {/* Card palette */}
-      <Text style={styles.panelLabel}>명령 카드 (탭하여 추가)</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.cardPalette}>
+    <View style={styles.panel}>
+      <Text style={styles.panelLabel}>명령 카드 · 탭해서 추가</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.paletteRow}>
         {availableCards.map((card) => (
-          <TouchableOpacity key={card.id} style={styles.commandCard} onPress={() => onAddCard(card)}>
-            <Text style={styles.commandCardEmoji}>{card.emoji}</Text>
-            <Text style={styles.commandCardLabel}>{card.label}</Text>
+          <TouchableOpacity
+            key={card.id}
+            style={styles.commandChip}
+            onPress={() => onAddCard(card)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.commandChipText}>{card.label}</Text>
           </TouchableOpacity>
         ))}
       </ScrollView>
 
-      {/* Queue */}
-      <Text style={styles.panelLabel}>실행 순서 (탭하여 제거 / ← → 로 이동)</Text>
+      <Text style={styles.panelLabel}>실행 순서</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.queueRow}>
         {queuedCards.length === 0 ? (
           <Text style={styles.queueEmpty}>위 카드를 탭해서 명령을 추가하세요</Text>
         ) : (
           queuedCards.map((card, i) => (
-            <View key={card.id} style={styles.queueItem}>
-              <Text style={styles.queueNum}>{i + 1}</Text>
-              <TouchableOpacity style={styles.queueCard} onLongPress={() => onRemoveCard(i)}>
-                <Text style={styles.queueCardEmoji}>{card.emoji}</Text>
-                <Text style={styles.queueCardLabel}>{card.label}</Text>
-              </TouchableOpacity>
-              <View style={styles.queueArrows}>
-                {i > 0 && (
-                  <TouchableOpacity onPress={() => onMoveCard(i, i - 1)}>
-                    <Text style={styles.arrowBtn}>←</Text>
-                  </TouchableOpacity>
-                )}
-                {i < queuedCards.length - 1 && (
-                  <TouchableOpacity onPress={() => onMoveCard(i, i + 1)}>
-                    <Text style={styles.arrowBtn}>→</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity onPress={() => onRemoveCard(i)}>
-                  <Text style={styles.removeBtn}>✕</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
+            <TouchableOpacity
+              key={card.id}
+              style={styles.queueChip}
+              onPress={() => onRemoveCard(i)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.queueChipNum}>{i + 1}</Text>
+              <Text style={styles.queueChipText}>{card.label}</Text>
+              <MaterialCommunityIcons name="close" size={16} color="rgba(255,255,255,.7)" />
+            </TouchableOpacity>
           ))
         )}
       </ScrollView>
 
-      <TouchableOpacity
-        style={[styles.sendBtn, (loading || queuedCards.length === 0) && styles.sendBtnDisabled]}
+      <Button3D
+        color={COLORS.primary}
+        shadowColor={COLORS.primaryDark}
+        radius={16}
         onPress={onSend}
         disabled={loading || queuedCards.length === 0}
       >
-        <Text style={styles.sendBtnText}>▶ 실행!</Text>
-      </TouchableOpacity>
+        <View style={styles.sendBtnInner}>
+          <MaterialCommunityIcons name="play" size={20} color="#fff" />
+          <Text style={styles.sendBtnText}>실행</Text>
+        </View>
+      </Button3D>
     </View>
   );
 }
 
-/* ─── Text Input Component ─── */
+/* ─── 직접 입력 패널 ─── */
 function TextInputArea({
   value,
   onChange,
@@ -359,7 +376,7 @@ function TextInputArea({
   loading: boolean;
 }) {
   return (
-    <View style={styles.textPanel}>
+    <View style={styles.panel}>
       <Text style={styles.panelLabel}>명령을 한 줄씩 입력하세요</Text>
       <TextInput
         style={styles.textEditor}
@@ -367,219 +384,247 @@ function TextInputArea({
         value={value}
         onChangeText={onChange}
         placeholder={'예:\n1. 식빵 봉지를 연다\n2. 잼통 뚜껑을 연다\n3. 버터나이프로 잼을 퍼낸다'}
-        placeholderTextColor="#B0B0B0"
+        placeholderTextColor={COLORS.faint}
       />
-      <TouchableOpacity
-        style={[styles.sendBtn, (loading || !value.trim()) && styles.sendBtnDisabled]}
+      <Button3D
+        color={COLORS.primary}
+        shadowColor={COLORS.primaryDark}
+        radius={16}
         onPress={onSend}
         disabled={loading || !value.trim()}
       >
-        <Text style={styles.sendBtnText}>▶ 실행!</Text>
-      </TouchableOpacity>
+        <View style={styles.sendBtnInner}>
+          <MaterialCommunityIcons name="play" size={20} color="#fff" />
+          <Text style={styles.sendBtnText}>실행</Text>
+        </View>
+      </Button3D>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F5F7FA' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E8ECF0',
-  },
-  headerTitle: { fontSize: 17, fontWeight: '800', color: '#1A1A2E', flex: 1, textAlign: 'center' },
-  headerSub: { fontSize: 12, color: '#6C63FF', fontWeight: '600', textAlign: 'center' },
-  backBtn: { paddingRight: 8 },
-  backText: { fontSize: 14, color: '#6C63FF', fontWeight: '600' },
-  resetText: { fontSize: 14, color: '#FF6B6B', fontWeight: '600' },
-  modeRow: {
-    flexDirection: 'row',
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E8ECF0',
-  },
-  modeBtn: { flex: 1, paddingVertical: 10, alignItems: 'center' },
-  modeBtnActive: { borderBottomWidth: 2, borderBottomColor: '#6C63FF' },
-  modeBtnText: { fontSize: 13, color: '#9E9E9E', fontWeight: '600' },
-  modeBtnTextActive: { color: '#6C63FF' },
-  chat: { flex: 1 },
-  chatContent: { padding: 16, gap: 10 },
-  bubble: { borderRadius: 16, padding: 12, maxWidth: '90%' },
-  robotBubble: {
-    backgroundColor: '#fff',
-    alignSelf: 'flex-start',
-    borderWidth: 1,
-    borderColor: '#E8ECF0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  userBubble: { backgroundColor: '#6C63FF', alignSelf: 'flex-end' },
-  robotLabel: { fontSize: 11, color: '#6C63FF', fontWeight: '700', marginBottom: 4 },
-  bubbleText: { fontSize: 14, color: '#1A1A2E', lineHeight: 20 },
-  userBubbleText: { color: '#fff' },
-  loadingText: { fontSize: 13, color: '#9E9E9E', marginTop: 4 },
-  historyBar: {
-    backgroundColor: '#EEF0FF',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderTopWidth: 1,
-    borderTopColor: '#D8DCF5',
-  },
-  historyLabel: { fontSize: 11, color: '#6C63FF', fontWeight: '700', marginBottom: 4 },
-  historyChip: {
-    backgroundColor: '#6C63FF',
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginRight: 6,
-  },
-  historyChipText: { color: '#fff', fontSize: 11, fontWeight: '600' },
-  blockPanel: {
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderTopColor: '#E8ECF0',
-    padding: 12,
-    gap: 6,
-  },
-  panelLabel: { fontSize: 11, color: '#9E9E9E', fontWeight: '600', marginBottom: 2 },
-  cardPalette: { flexGrow: 0 },
-  commandCard: {
-    backgroundColor: '#EEF0FF',
-    borderRadius: 12,
-    padding: 10,
-    alignItems: 'center',
-    marginRight: 8,
-    minWidth: 70,
-    borderWidth: 1,
-    borderColor: '#D0D4FF',
-  },
-  commandCardEmoji: { fontSize: 22 },
-  commandCardLabel: { fontSize: 11, color: '#4B47A3', fontWeight: '600', textAlign: 'center', marginTop: 3 },
-  queueRow: { flexGrow: 0 },
-  queueEmpty: { fontSize: 12, color: '#B0B0B0', paddingVertical: 10 },
-  queueItem: { alignItems: 'center', marginRight: 6 },
-  queueNum: { fontSize: 10, color: '#9E9E9E', fontWeight: '700', marginBottom: 2 },
-  queueCard: {
-    backgroundColor: '#6C63FF',
-    borderRadius: 10,
-    padding: 8,
-    alignItems: 'center',
-    minWidth: 65,
-  },
-  queueCardEmoji: { fontSize: 18 },
-  queueCardLabel: { fontSize: 10, color: '#fff', fontWeight: '600', textAlign: 'center', marginTop: 2 },
-  queueArrows: { flexDirection: 'row', gap: 2, marginTop: 2 },
-  arrowBtn: { fontSize: 14, color: '#6C63FF', fontWeight: '700', paddingHorizontal: 2 },
-  removeBtn: { fontSize: 12, color: '#FF6B6B', fontWeight: '700', paddingHorizontal: 2 },
-  sendBtn: {
-    backgroundColor: '#6C63FF',
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  sendBtnDisabled: { backgroundColor: '#C5C3E8' },
-  sendBtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
-  textPanel: {
-    backgroundColor: '#fff',
-    borderTopWidth: 1,
-    borderTopColor: '#E8ECF0',
-    padding: 12,
-    gap: 6,
-  },
-  textEditor: {
-    backgroundColor: '#F5F7FA',
-    borderRadius: 12,
-    padding: 12,
-    fontSize: 14,
-    color: '#1A1A2E',
-    minHeight: 100,
-    maxHeight: 150,
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    borderWidth: 1,
-    borderColor: '#E8ECF0',
-    textAlignVertical: 'top',
-  },
-  missionList: { padding: 16, gap: 12 },
-  introBox: {
-    backgroundColor: '#6C63FF',
-    borderRadius: 20,
-    padding: 20,
-    marginBottom: 4,
-    alignItems: 'center',
-  },
-  introTitle: { fontSize: 18, fontWeight: '800', color: '#fff', marginBottom: 6, textAlign: 'center' },
-  introDesc: { fontSize: 13, color: 'rgba(255,255,255,0.85)', textAlign: 'center', lineHeight: 19 },
-  missionCard: {
-    backgroundColor: '#fff',
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  headerIconBox: {
+    width: 48,
+    height: 48,
     borderRadius: 16,
+    backgroundColor: COLORS.primaryTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  missionList: { padding: 20, paddingTop: 18, gap: 12 },
+  introBox: {
+    backgroundColor: COLORS.ink,
+    borderRadius: 26,
+    padding: 20,
+    gap: 6,
+    boxShadow: `0 6px 0 ${COLORS.inkDark}`,
+  },
+  introTitle: { fontFamily: FONTS.title, fontSize: 19, color: '#fff', lineHeight: 27 },
+  introDesc: { fontSize: 13, color: '#9BA5CC', lineHeight: 20, fontFamily: FONTS.regular },
+  missionCard: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderBottomWidth: 4,
+    borderColor: COLORS.border,
+    borderRadius: 22,
     padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 3,
+    gap: 14,
   },
-  missionEmoji: { fontSize: 40, marginRight: 14 },
+  missionIconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   missionInfo: { flex: 1 },
-  missionTitle: { fontSize: 16, fontWeight: '700', color: '#1A1A2E', marginBottom: 3 },
-  missionDesc: { fontSize: 13, color: '#666', marginBottom: 6 },
-  levelBadge: { backgroundColor: '#EEF0FF', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' },
-  levelText: { fontSize: 11, color: '#6C63FF', fontWeight: '700' },
-  arrow: { fontSize: 16, color: '#C5C3E8', marginLeft: 8 },
+  missionTitle: { fontSize: 16, fontFamily: FONTS.black, color: COLORS.ink },
+  missionDesc: { fontSize: 13, color: COLORS.muted, marginTop: 2, fontFamily: FONTS.regular },
+  stageChip: {
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  stageChipText: { fontSize: 11, fontFamily: FONTS.black, color: COLORS.primaryDark },
+  playHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 2,
+    borderBottomColor: COLORS.border,
+  },
+  playTitle: {
+    flex: 1,
+    fontFamily: FONTS.title,
+    fontSize: 18,
+    color: COLORS.ink,
+    textAlign: 'center',
+  },
+  segmentTrack: {
+    marginHorizontal: 20,
+    marginTop: 12,
+    backgroundColor: COLORS.border,
+    borderRadius: 14,
+    padding: 4,
+    flexDirection: 'row',
+  },
+  segment: { flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 11 },
+  segmentActive: {
+    backgroundColor: COLORS.surface,
+    boxShadow: '0 2px 4px rgba(27,35,64,.1)',
+  },
+  segmentText: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.muted },
+  segmentTextActive: { fontFamily: FONTS.black, color: COLORS.primaryDark },
+  chat: { flex: 1 },
+  chatContent: { paddingHorizontal: 20, paddingVertical: 16, gap: 12 },
+  robotRow: { flexDirection: 'row', gap: 10, maxWidth: '88%', alignSelf: 'flex-start' },
+  robotAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 13,
+    backgroundColor: COLORS.primaryTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  robotBubble: {
+    flexShrink: 1,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 18,
+    borderTopLeftRadius: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  robotBubbleError: { borderColor: COLORS.dangerBubbleBorder },
+  userBubble: {
+    alignSelf: 'flex-end',
+    maxWidth: '88%',
+    backgroundColor: COLORS.primary,
+    borderRadius: 18,
+    borderTopRightRadius: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    boxShadow: `0 3px 0 ${COLORS.primaryDark}`,
+  },
+  bubbleText: { fontSize: 14, color: COLORS.ink, lineHeight: 21, fontFamily: FONTS.regular },
+  userBubbleText: { fontSize: 14, color: '#fff', lineHeight: 21, fontFamily: FONTS.regular },
+  loadingText: { fontSize: 13, color: COLORS.muted, marginTop: 4, fontFamily: FONTS.regular },
+  panel: {
+    backgroundColor: COLORS.surface,
+    borderTopWidth: 2,
+    borderTopColor: COLORS.border,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: 16,
+    gap: 10,
+  },
+  panelLabel: {
+    fontSize: 11,
+    fontFamily: FONTS.black,
+    color: COLORS.muted,
+    letterSpacing: 0.55,
+  },
+  paletteRow: { flexGrow: 0 },
+  commandChip: {
+    backgroundColor: COLORS.primaryTint,
+    borderWidth: 2,
+    borderColor: COLORS.primaryChipBorder,
+    borderRadius: 14,
+    paddingVertical: 9,
+    paddingHorizontal: 13,
+    marginRight: 8,
+  },
+  commandChipText: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.primaryDark },
+  queueRow: { flexGrow: 0 },
+  queueEmpty: { fontSize: 12, color: COLORS.faint, paddingVertical: 10, fontFamily: FONTS.regular },
+  queueChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    borderRadius: 14,
+    paddingVertical: 9,
+    paddingHorizontal: 13,
+    marginRight: 8,
+    marginBottom: 3,
+    boxShadow: `0 3px 0 ${COLORS.primaryDark}`,
+  },
+  queueChipNum: { fontSize: 11, fontFamily: FONTS.black, color: 'rgba(255,255,255,.7)' },
+  queueChipText: { fontSize: 13, fontFamily: FONTS.bold, color: '#fff' },
+  sendBtnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 14,
+  },
+  sendBtnText: { color: '#fff', fontFamily: FONTS.black, fontSize: 15 },
+  textEditor: {
+    backgroundColor: COLORS.bg,
+    borderRadius: 16,
+    padding: 14,
+    fontSize: 14,
+    color: COLORS.ink,
+    minHeight: 100,
+    maxHeight: 150,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    textAlignVertical: 'top',
+  },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(27,35,64,0.5)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
   },
   modalBox: {
-    backgroundColor: '#fff',
-    borderRadius: 24,
+    backgroundColor: COLORS.surface,
+    borderRadius: 26,
     padding: 28,
     alignItems: 'center',
     width: '100%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.15,
-    shadowRadius: 20,
-    elevation: 10,
   },
-  modalEmoji: { fontSize: 56, marginBottom: 8 },
-  modalTitle: { fontSize: 26, fontWeight: '800', color: '#1A1A2E', marginBottom: 16 },
-  modalConceptLabel: { fontSize: 13, color: '#6C63FF', fontWeight: '700', marginBottom: 8 },
+  modalIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: COLORS.success,
+    boxShadow: `0 4px 0 ${COLORS.successDark}`,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  modalTitle: { fontFamily: FONTS.title, fontSize: 26, color: COLORS.ink, marginBottom: 16 },
+  modalConceptLabel: {
+    fontSize: 13,
+    color: COLORS.primaryDark,
+    fontFamily: FONTS.black,
+    marginBottom: 8,
+  },
   modalConcept: {
     fontSize: 14,
-    color: '#444',
+    color: COLORS.body,
     textAlign: 'center',
-    lineHeight: 20,
-    backgroundColor: '#F5F7FA',
-    borderRadius: 12,
+    lineHeight: 21,
+    backgroundColor: COLORS.primaryTint,
+    borderRadius: 14,
     padding: 14,
     marginBottom: 20,
     width: '100%',
+    fontFamily: FONTS.regular,
   },
-  modalBtn: {
-    backgroundColor: '#6C63FF',
-    borderRadius: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 32,
-    width: '100%',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  modalBtnText: { color: '#fff', fontWeight: '800', fontSize: 16 },
-  modalSecondBtn: { paddingVertical: 8 },
-  modalSecondBtnText: { color: '#9E9E9E', fontSize: 14 },
+  modalBtnInner: { paddingVertical: 14, alignItems: 'center' },
+  modalBtnText: { color: '#fff', fontFamily: FONTS.black, fontSize: 16 },
+  modalSecondBtn: { paddingVertical: 10, marginTop: 4 },
+  modalSecondBtnText: { color: COLORS.muted, fontSize: 14, fontFamily: FONTS.bold },
 });
