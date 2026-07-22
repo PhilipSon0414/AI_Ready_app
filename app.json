@@ -19,7 +19,14 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "themeColor": "#4D7CFE",
+      "backgroundColor": "#F6F8FF",
+      "name": "AI Ready",
+      "shortName": "AI Ready",
+      "description": "AI 역량을 키우는 스마트 학습 앱",
+      "lang": "ko"
     },
     "plugins": [
       "expo-font"

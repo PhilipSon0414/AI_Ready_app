@@ -1,463 +1,377 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
-  TextInput,
-  ScrollView,
-  ActivityIndicator,
   StyleSheet,
   SafeAreaView,
-  Alert,
+  ScrollView,
+  Animated,
 } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { UNITS, XP_PER_CORRECT, QUESTIONS_PER_UNIT } from '../constants/data';
-import { COLORS, FONTS, QUESTION_TYPE_LABELS } from '../constants/theme';
-import { generateQuestion, getHint, getExplanation } from '../api/claude';
-import { useAppStore } from '../store/useAppStore';
-import { Question } from '../types';
-import { Button3D } from '../components/ui';
-
-type Phase = 'loading' | 'answering' | 'result';
+import { UNITS } from '../data/questions';
+import {
+  recordAnswer,
+  completeUnit,
+  checkLevelUnlock,
+  getStore,
+  BADGE_INFO,
+  BadgeId,
+} from '../store/useAppStore';
 
 export default function QuizScreen() {
   const route = useRoute<any>();
-  const navigation = useNavigation<any>();
-  const { state, recordAnswer } = useAppStore();
-  const unitId: number = route.params?.unitId ?? 1;
+  const nav = useNavigation<any>();
+  const { unitId } = route.params;
+
   const unit = UNITS.find((u) => u.id === unitId)!;
 
-  const [question, setQuestion] = useState<Question | null>(null);
-  const [phase, setPhase] = useState<Phase>('loading');
-  const [userAnswer, setUserAnswer] = useState('');
-  const [isCorrect, setIsCorrect] = useState(false);
-  const [hint, setHint] = useState('');
-  const [explanation, setExplanation] = useState('');
-  const [hintUsed, setHintUsed] = useState(false);
-  const [loadingHint, setLoadingHint] = useState(false);
-  const [loadingExplanation, setLoadingExplanation] = useState(false);
-  const [questionCount, setQuestionCount] = useState(0);
+  const [questions] = useState(() =>
+    unit.questions.map((q) => {
+      const indexed = q.options.map((opt, i) => ({ opt, isAnswer: i === q.answer }));
+      for (let i = indexed.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [indexed[i], indexed[j]] = [indexed[j], indexed[i]];
+      }
+      return { ...q, options: indexed.map((o) => o.opt), answer: indexed.findIndex((o) => o.isAnswer) };
+    })
+  );
 
-  const loadQuestion = useCallback(async () => {
-    setPhase('loading');
-    setUserAnswer('');
-    setHint('');
-    setExplanation('');
-    setHintUsed(false);
-    try {
-      const q = await generateQuestion(unit);
-      setQuestion(q);
-      setPhase('answering');
-    } catch (e) {
-      Alert.alert(
-        '⚠️ API 오류',
-        '웹 브라우저는 CORS 정책으로 Anthropic API를 직접 호출할 수 없습니다.\n\n✅ 해결방법: Expo Go 앱(모바일)으로 실행하세요.\n\n① 앱스토어에서 "Expo Go" 설치\n② 터미널에서 npx expo start 실행\n③ QR 코드 스캔',
-        [{ text: '확인', onPress: () => navigation.goBack() }]
-      );
+  const [idx, setIdx] = useState(0);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [correct, setCorrect] = useState<boolean | null>(null);
+  const [score, setScore] = useState({ correct: 0, total: 0 });
+  const scoreRef = React.useRef({ correct: 0, total: 0 });
+  const [finished, setFinished] = useState(false);
+  const [xpEarned, setXpEarned] = useState(0);
+  const [newBadges, setNewBadges] = useState<BadgeId[]>([]);
+  const [levelUnlocked, setLevelUnlocked] = useState(false);
+  const [unlockedLevel, setUnlockedLevel] = useState<number | null>(null);
+
+  const fadeAnim = useRef(new Animated.Value(1)).current;
+  const celebAnim = useRef(new Animated.Value(0.8)).current;
+  const xpAnim = useRef(new Animated.Value(0)).current;
+
+  const q = questions[idx];
+
+  function choose(i: number) {
+    if (selected !== null) return;
+    const isCorrect = recordAnswer(q, i);
+    setSelected(i);
+    setCorrect(isCorrect);
+    const newScore = {
+      correct: scoreRef.current.correct + (isCorrect ? 1 : 0),
+      total: scoreRef.current.total + 1,
+    };
+    scoreRef.current = newScore;
+    setScore(newScore);
+    if (isCorrect) {
+      setXpEarned((prev) => prev + 10);
     }
-  }, [unit, navigation]);
+  }
 
-  useEffect(() => {
-    loadQuestion();
-  }, []);
+  function next() {
+    Animated.timing(fadeAnim, { toValue: 0, duration: 200, useNativeDriver: true }).start(() => {
+      if (idx + 1 >= questions.length) {
+        finishQuiz();
+      } else {
+        setIdx(idx + 1);
+        setSelected(null);
+        setCorrect(null);
+      }
+      Animated.timing(fadeAnim, { toValue: 1, duration: 200, useNativeDriver: true }).start();
+    });
+  }
 
-  const handleHint = async () => {
-    if (!question || hintUsed) return;
-    setLoadingHint(true);
-    try {
-      const h = await getHint(question);
-      setHint(h);
-      setHintUsed(true);
-    } catch {
-      setHint('힌트를 불러올 수 없습니다.');
-    } finally {
-      setLoadingHint(false);
+  function finishQuiz() {
+    const finalCorrect = scoreRef.current.correct;
+    const finalTotal = scoreRef.current.total;
+
+    // Award unit completion badges & XP
+    const badges = completeUnit(unitId, finalCorrect, finalTotal);
+    setNewBadges(badges);
+    setXpEarned((prev) => prev + 50); // unit bonus
+
+    // Check level unlock
+    const unlocked = checkLevelUnlock(unit.level);
+    if (unlocked) {
+      setLevelUnlocked(true);
+      setUnlockedLevel(unit.level + 1);
+      setXpEarned((prev) => prev + 100);
     }
-  };
 
-  const handleSubmit = async () => {
-    if (!question || !userAnswer.trim()) return;
-    const correct = userAnswer.trim().toLowerCase() === question.answer.toLowerCase();
-    setIsCorrect(correct);
-    recordAnswer(unitId, question, userAnswer.trim(), correct);
-    setPhase('result');
-    setLoadingExplanation(true);
-    try {
-      const exp = await getExplanation(question, userAnswer.trim());
-      setExplanation(exp);
-    } catch {
-      setExplanation(question.explanation);
-    } finally {
-      setLoadingExplanation(false);
-    }
-  };
+    setFinished(true);
 
-  const handleNext = () => {
-    setQuestionCount((n) => n + 1);
-    loadQuestion();
-  };
+    // Celebration animation
+    Animated.spring(celebAnim, { toValue: 1, friction: 5, useNativeDriver: true }).start();
+    Animated.timing(xpAnim, { toValue: 1, duration: 600, useNativeDriver: true }).start();
+  }
 
-  const progress = Math.min(((questionCount % QUESTIONS_PER_UNIT) + 1) / QUESTIONS_PER_UNIT, 1);
+  if (finished) {
+    const finalCorrect = score.correct;
+    const finalTotal = score.total;
+    const pct = Math.round((finalCorrect / finalTotal) * 100);
 
-  if (phase === 'loading') {
     return (
-      <SafeAreaView style={styles.center}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={styles.loadingText}>Claude가 문제를 생성하고 있어요...</Text>
+      <SafeAreaView style={styles.container}>
+        <ScrollView contentContainerStyle={styles.resultScroll}>
+          <Animated.View style={[styles.resultBox, { transform: [{ scale: celebAnim }] }]}>
+            <Text style={styles.resultEmoji}>{pct >= 80 ? '🎉' : pct >= 50 ? '👍' : '📖'}</Text>
+            <Text style={styles.resultTitle}>학습 완료!</Text>
+            <Text style={styles.resultScore}>
+              {finalCorrect}/{finalTotal} 정답 ({pct}%)
+            </Text>
+
+            {/* XP earned */}
+            <Animated.View style={[styles.xpBanner, { opacity: xpAnim }]}>
+              <Text style={styles.xpBannerText}>+{xpEarned} XP 획득!</Text>
+              <Text style={styles.xpBreakdown}>
+                정답: +{(finalCorrect) * 10} XP · 완료 보너스: +50 XP
+                {levelUnlocked ? ' · 레벨업: +100 XP' : ''}
+              </Text>
+            </Animated.View>
+
+            {/* Level unlocked */}
+            {levelUnlocked && unlockedLevel && (
+              <View style={styles.levelUpBanner}>
+                <Text style={styles.levelUpText}>🚀 레벨 {unlockedLevel} 잠금 해제!</Text>
+              </View>
+            )}
+
+            {/* New badges */}
+            {newBadges.length > 0 && (
+              <View style={styles.badgesSection}>
+                <Text style={styles.badgesSectionTitle}>새 뱃지 획득!</Text>
+                <View style={styles.badgesRow}>
+                  {newBadges.map((b) => (
+                    <View key={b} style={styles.badgeChip}>
+                      <Text style={styles.badgeChipEmoji}>{BADGE_INFO[b].emoji}</Text>
+                      <Text style={styles.badgeChipName}>{BADGE_INFO[b].name}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            <Text style={styles.resultMsg}>
+              {pct >= 80
+                ? '훌륭해요! 다음 단원으로 도전해 보세요.'
+                : pct >= 70
+                ? '잘했습니다! 조금만 더 연습해 보세요.'
+                : '오답노트를 통해 복습해 보세요.'}
+            </Text>
+
+            <TouchableOpacity style={styles.btn} onPress={() => nav.goBack()}>
+              <Text style={styles.btnText}>단원 목록으로</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.btn, styles.btnOutline]}
+              onPress={() => {
+                setIdx(0);
+                setSelected(null);
+                setCorrect(null);
+                setScore({ correct: 0, total: 0 });
+                setFinished(false);
+                setXpEarned(0);
+                setNewBadges([]);
+                setLevelUnlocked(false);
+                celebAnim.setValue(0.8);
+                xpAnim.setValue(0);
+              }}
+            >
+              <Text style={[styles.btnText, { color: '#4D7CFE' }]}>다시 풀기</Text>
+            </TouchableOpacity>
+          </Animated.View>
+        </ScrollView>
       </SafeAreaView>
     );
   }
 
-  if (!question) return null;
-
-  const choiceResultStyle = (choice: string) => {
-    if (choice.toLowerCase() === question.answer.toLowerCase()) return styles.choiceCorrect;
-    if (choice === userAnswer) return styles.choiceWrong;
-    return null;
-  };
-  const choiceResultTextStyle = (choice: string) => {
-    if (choice.toLowerCase() === question.answer.toLowerCase()) return styles.choiceCorrectText;
-    if (choice === userAnswer) return styles.choiceWrongText;
-    return null;
-  };
-
   return (
     <SafeAreaView style={styles.container}>
-      {/* 상단바: 닫기 + 진행바 + XP */}
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={8}>
-          <MaterialCommunityIcons name="close" size={26} color={COLORS.muted} />
+        <TouchableOpacity onPress={() => nav.goBack()}>
+          <Text style={styles.back}>← 뒤로</Text>
         </TouchableOpacity>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
-        </View>
-        <View style={styles.xpChip}>
-          <MaterialCommunityIcons name="lightning-bolt" size={18} color={COLORS.primary} />
-          <Text style={styles.xpText}>{state.xp}</Text>
-        </View>
+        <Text style={styles.topTitle}>{unit.title}</Text>
+        <Text style={styles.counter}>
+          {idx + 1}/{questions.length}
+        </Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {phase === 'answering' && (
-          <View style={styles.typeChip}>
-            <Text style={styles.typeChipText}>
-              {QUESTION_TYPE_LABELS[question.type] ?? question.type}
-            </Text>
+      <View style={styles.progressBar}>
+        <View style={[styles.progressFill, { width: `${((idx + 1) / questions.length) * 100}%` as any }]} />
+      </View>
+
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Animated.View style={{ opacity: fadeAnim }}>
+          <View style={styles.qCard}>
+            <Text style={styles.topic}>{q.topic}</Text>
+            <Text style={styles.question}>{q.question}</Text>
           </View>
-        )}
 
-        <Text style={styles.prompt}>{question.prompt}</Text>
-        {question.code && (
-          <View style={styles.codeBox}>
-            <Text style={styles.codeText}>{question.code}</Text>
+          <View style={styles.options}>
+            {q.options.map((opt, i) => {
+              let bg = '#fff';
+              let borderColor = '#E4E9F8';
+              let textColor = '#1B2340';
+
+              if (selected !== null) {
+                if (i === q.answer) {
+                  bg = '#E6F9F0'; borderColor = '#35C48D'; textColor = '#1E9A6C';
+                } else if (i === selected && !correct) {
+                  bg = '#FFF0EE'; borderColor = '#FF6B5A'; textColor = '#E04E3E';
+                }
+              }
+
+              return (
+                <TouchableOpacity
+                  key={i}
+                  style={[styles.option, { backgroundColor: bg, borderColor }]}
+                  onPress={() => choose(i)}
+                  disabled={selected !== null}
+                >
+                  <Text style={[styles.optionLabel, { color: textColor }]}>
+                    {String.fromCharCode(65 + i)}.
+                  </Text>
+                  <Text style={[styles.optionText, { color: textColor }]}>{opt}</Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        )}
 
-        {/* 풀기: 선택지 / 주관식 입력 */}
-        {phase === 'answering' && (
-          <>
-            {question.choices ? (
-              <View style={styles.choices}>
-                {question.choices.map((choice, i) => (
-                  <TouchableOpacity
-                    key={i}
-                    style={[styles.choiceBtn, userAnswer === choice && styles.choiceSelected]}
-                    onPress={() => setUserAnswer(choice)}
-                    activeOpacity={0.8}
-                  >
-                    <Text
-                      style={[styles.choiceText, userAnswer === choice && styles.choiceTextSelected]}
-                    >
-                      {choice}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            ) : (
-              <TextInput
-                style={styles.input}
-                placeholder="답을 입력하세요..."
-                placeholderTextColor={COLORS.faint}
-                value={userAnswer}
-                onChangeText={setUserAnswer}
-                multiline
-              />
-            )}
-
-            {hint ? (
-              <View style={styles.hintBox}>
-                <View style={styles.hintHeader}>
-                  <MaterialCommunityIcons name="lightbulb" size={18} color={COLORS.warning} />
-                  <Text style={styles.hintLabel}>힌트</Text>
-                </View>
-                <Text style={styles.hintText}>{hint}</Text>
-              </View>
-            ) : null}
-          </>
-        )}
-
-        {/* 결과: 선택지가 결과 스타일로 */}
-        {phase === 'result' && (
-          <>
-            {question.choices ? (
-              <View style={styles.choices}>
-                {question.choices.map((choice, i) => {
-                  const isAnswer = choice.toLowerCase() === question.answer.toLowerCase();
-                  const isMine = choice === userAnswer;
-                  if (!isAnswer && !isMine) {
-                    return (
-                      <View key={i} style={styles.choiceBtn}>
-                        <Text style={styles.choiceText}>{choice}</Text>
-                      </View>
-                    );
-                  }
-                  return (
-                    <View key={i} style={[styles.choiceBtn, choiceResultStyle(choice)]}>
-                      <Text style={[styles.choiceText, choiceResultTextStyle(choice)]}>{choice}</Text>
-                      <MaterialCommunityIcons
-                        name={isAnswer ? 'check-circle' : 'close-circle'}
-                        size={22}
-                        color={isAnswer ? COLORS.success : COLORS.danger}
-                      />
-                    </View>
-                  );
-                })}
-              </View>
-            ) : (
-              <View style={[styles.choiceBtn, isCorrect ? styles.choiceCorrect : styles.choiceWrong]}>
-                <Text style={[styles.choiceText, isCorrect ? styles.choiceCorrectText : styles.choiceWrongText]}>
-                  {userAnswer}
-                </Text>
-                <MaterialCommunityIcons
-                  name={isCorrect ? 'check-circle' : 'close-circle'}
-                  size={22}
-                  color={isCorrect ? COLORS.success : COLORS.danger}
-                />
-              </View>
-            )}
-
-            <View style={styles.explanationCard}>
-              <View style={styles.explanationHeader}>
-                <MaterialCommunityIcons name="school" size={18} color={COLORS.primary} />
-                <Text style={styles.explanationTitle}>해설</Text>
-              </View>
-              {loadingExplanation ? (
-                <ActivityIndicator size="small" color={COLORS.primary} />
-              ) : (
-                <Text style={styles.explanationText}>{explanation}</Text>
-              )}
+          {selected !== null && (
+            <View style={[styles.explanation, { borderColor: correct ? '#35C48D' : '#FF6B5A' }]}>
+              <Text style={styles.expTitle}>{correct ? '✅ 정답! +10 XP' : '❌ 오답'}</Text>
+              <Text style={styles.expText}>{q.explanation}</Text>
             </View>
-          </>
-        )}
+          )}
+
+          {selected !== null && (
+            <TouchableOpacity style={styles.nextBtn} onPress={next}>
+              <Text style={styles.nextText}>
+                {idx + 1 >= questions.length ? '결과 보기' : '다음 문제 →'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </Animated.View>
       </ScrollView>
-
-      {/* 하단 고정 영역 */}
-      <View style={styles.bottomArea}>
-        {phase === 'answering' ? (
-          <View style={styles.bottomRow}>
-            {!hintUsed && (
-              <TouchableOpacity style={styles.hintBtn} onPress={handleHint} disabled={loadingHint} activeOpacity={0.8}>
-                {loadingHint ? (
-                  <ActivityIndicator size="small" color={COLORS.warning} />
-                ) : (
-                  <>
-                    <MaterialCommunityIcons name="lightbulb" size={20} color={COLORS.warning} />
-                    <Text style={styles.hintBtnText}>힌트 −2</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            )}
-            <Button3D
-              color={COLORS.primary}
-              shadowColor={COLORS.primaryDark}
-              radius={16}
-              onPress={handleSubmit}
-              disabled={!userAnswer.trim()}
-              style={styles.submitWrap}
-            >
-              <View style={styles.submitBtn}>
-                <Text style={styles.submitText}>확인</Text>
-              </View>
-            </Button3D>
-          </View>
-        ) : (
-          <>
-            <View style={[styles.resultBanner, isCorrect ? styles.resultBannerCorrect : styles.resultBannerWrong]}>
-              <View
-                style={[
-                  styles.resultCircle,
-                  isCorrect
-                    ? { backgroundColor: COLORS.success, boxShadow: `0 4px 0 ${COLORS.successDark}` }
-                    : { backgroundColor: COLORS.danger, boxShadow: `0 4px 0 ${COLORS.dangerDark}` },
-                ]}
-              >
-                <MaterialCommunityIcons
-                  name={isCorrect ? 'party-popper' : 'close-circle'}
-                  size={28}
-                  color="#fff"
-                />
-              </View>
-              <View style={styles.resultInfo}>
-                <Text style={[styles.resultTitle, { color: isCorrect ? COLORS.successDark : COLORS.dangerDark }]}>
-                  {isCorrect ? '정답!' : '오답'}
-                </Text>
-                <Text style={[styles.resultSub, { color: isCorrect ? COLORS.successDark : COLORS.dangerDark }]}>
-                  {isCorrect ? `+${XP_PER_CORRECT} XP` : `정답: ${question.answer}`}
-                </Text>
-              </View>
-            </View>
-            <Button3D
-              color={isCorrect ? COLORS.success : COLORS.danger}
-              shadowColor={isCorrect ? COLORS.successDark : COLORS.dangerDark}
-              radius={16}
-              onPress={handleNext}
-            >
-              <View style={styles.submitBtn}>
-                <Text style={styles.submitText}>계속하기</Text>
-              </View>
-            </Button3D>
-          </>
-        )}
-      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  center: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: COLORS.bg,
-    gap: 16,
-  },
-  loadingText: { fontSize: 15, color: COLORS.primary, fontFamily: FONTS.bold },
+  container: { flex: 1, backgroundColor: '#F6F8FF' },
   topBar: {
-    paddingTop: 18,
-    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-  },
-  progressTrack: {
-    flex: 1,
-    height: 14,
-    backgroundColor: COLORS.border,
-    borderRadius: 7,
-    overflow: 'hidden',
-  },
-  progressFill: { height: 14, backgroundColor: COLORS.primary, borderRadius: 7 },
-  xpChip: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  xpText: { fontSize: 13, fontFamily: FONTS.black, color: COLORS.ink },
-  scroll: { padding: 20, gap: 14 },
-  typeChip: {
-    alignSelf: 'flex-start',
-    backgroundColor: COLORS.primaryTint,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  typeChipText: {
-    color: COLORS.primaryDark,
-    fontSize: 12,
-    fontFamily: FONTS.black,
-    letterSpacing: 0.48,
-  },
-  prompt: { fontFamily: FONTS.title, fontSize: 21, color: COLORS.ink, lineHeight: 30 },
-  codeBox: { backgroundColor: COLORS.ink, borderRadius: 18, padding: 16 },
-  codeText: { fontFamily: 'monospace', color: COLORS.code, fontSize: 14, lineHeight: 22 },
-  choices: { gap: 10 },
-  choiceBtn: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 2,
-    borderBottomWidth: 4,
-    borderColor: COLORS.border,
-    borderRadius: 16,
-    paddingVertical: 15,
     paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#4D7CFE',
+  },
+  back: { color: '#fff', fontSize: 14 },
+  topTitle: { flex: 1, color: '#fff', fontFamily: 'NotoSansKR_700Bold', textAlign: 'center', fontSize: 15 },
+  counter: { color: 'rgba(255,255,255,0.8)', fontSize: 13 },
+  progressBar: { height: 4, backgroundColor: '#E4E9F8' },
+  progressFill: { height: '100%', backgroundColor: '#4D7CFE' },
+  scroll: { padding: 16, gap: 12 },
+  qCard: {
+    borderWidth: 2,
+    borderColor: '#E4E9F8',
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 4,
+  },
+  topic: { fontSize: 11, color: '#4D7CFE', fontFamily: 'NotoSansKR_700Bold', marginBottom: 8 },
+  question: { fontSize: 16, color: '#1B2340', fontFamily: 'Jua_400Regular', lineHeight: 24 },
+  options: { gap: 10, marginBottom: 12 },
+  option: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  choiceText: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.ink, flexShrink: 1 },
-  choiceSelected: { backgroundColor: COLORS.primaryTint, borderColor: COLORS.primary },
-  choiceTextSelected: { color: COLORS.primaryDark, fontFamily: FONTS.black },
-  choiceCorrect: { backgroundColor: COLORS.successTint, borderColor: COLORS.success },
-  choiceCorrectText: { color: COLORS.successDark, fontFamily: FONTS.black },
-  choiceWrong: { backgroundColor: COLORS.dangerTint, borderColor: COLORS.danger },
-  choiceWrongText: { color: COLORS.dangerDark, fontFamily: FONTS.black },
-  input: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    padding: 15,
-    fontSize: 15,
-    fontFamily: FONTS.medium,
-    color: COLORS.ink,
-    borderWidth: 2,
-    borderColor: COLORS.border,
-    minHeight: 100,
-    textAlignVertical: 'top',
-  },
-  hintBox: {
-    backgroundColor: COLORS.warningTint,
-    borderWidth: 2,
-    borderColor: COLORS.warningBorder,
-    borderRadius: 16,
+    alignItems: 'flex-start',
     padding: 14,
-    gap: 6,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    gap: 10,
   },
-  hintHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  hintLabel: { fontFamily: FONTS.black, fontSize: 14, color: COLORS.warningText },
-  hintText: { color: COLORS.body, lineHeight: 21, fontSize: 14, fontFamily: FONTS.regular },
-  bottomArea: { padding: 20, paddingTop: 10, gap: 14 },
-  bottomRow: { flexDirection: 'row', gap: 10 },
-  hintBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: COLORS.surface,
-    borderWidth: 2,
-    borderBottomWidth: 4,
-    borderColor: COLORS.warning,
-    borderRadius: 16,
-    paddingVertical: 13,
-    paddingHorizontal: 16,
+  optionLabel: { fontFamily: 'NotoSansKR_700Bold', fontSize: 14, width: 20 },
+  optionText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  explanation: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    padding: 14,
+    marginBottom: 12,
   },
-  hintBtnText: { fontSize: 14, fontFamily: FONTS.black, color: COLORS.warningText },
-  submitWrap: { flex: 1 },
-  submitBtn: { paddingVertical: 15, alignItems: 'center' },
-  submitText: { color: '#fff', fontSize: 16, fontFamily: FONTS.black },
-  resultBanner: {
-    borderRadius: 22,
-    padding: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  resultBannerCorrect: { backgroundColor: COLORS.successTint },
-  resultBannerWrong: { backgroundColor: COLORS.dangerTint },
-  resultCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  resultInfo: { flex: 1 },
-  resultTitle: { fontFamily: FONTS.title, fontSize: 20 },
-  resultSub: { fontSize: 13, fontFamily: FONTS.bold, opacity: 0.75, marginTop: 2 },
-  explanationCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 2,
-    borderColor: COLORS.border,
-    borderRadius: 18,
+  expTitle: { fontFamily: 'NotoSansKR_700Bold', fontSize: 14, marginBottom: 6 },
+  expText: { fontSize: 13, color: '#4A5375', lineHeight: 20 },
+  nextBtn: {
+    backgroundColor: '#4D7CFE',
+    borderRadius: 12,
     padding: 16,
-    gap: 8,
+    alignItems: 'center',
+    marginBottom: 20,
   },
-  explanationHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  explanationTitle: { fontSize: 14, fontFamily: FONTS.black, color: COLORS.ink },
-  explanationText: { fontSize: 14, color: COLORS.body, lineHeight: 22, fontFamily: FONTS.regular },
+  nextText: { color: '#fff', fontFamily: 'NotoSansKR_700Bold', fontSize: 15 },
+  // Result
+  resultScroll: { flexGrow: 1, justifyContent: 'center', padding: 20 },
+  resultBox: {
+    borderWidth: 2,
+    borderColor: '#E4E9F8',
+    backgroundColor: '#fff',
+    borderRadius: 24,
+    padding: 28,
+    alignItems: 'center',
+    gap: 12,
+  },
+  resultEmoji: { fontSize: 60 },
+  resultTitle: { fontSize: 26, fontFamily: 'Jua_400Regular', color: '#1B2340' },
+  resultScore: { fontSize: 18, color: '#4D7CFE', fontFamily: 'NotoSansKR_700Bold' },
+  xpBanner: {
+    backgroundColor: '#FFF7E6',
+    borderRadius: 14,
+    padding: 12,
+    alignItems: 'center',
+    width: '100%',
+    gap: 4,
+  },
+  xpBannerText: { fontSize: 20, fontFamily: 'NotoSansKR_900Black', color: '#FFC531' },
+  xpBreakdown: { fontSize: 11, color: '#8A93B8', textAlign: 'center' },
+  levelUpBanner: {
+    backgroundColor: '#E9EFFF',
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    width: '100%',
+    alignItems: 'center',
+  },
+  levelUpText: { fontSize: 16, fontFamily: 'NotoSansKR_900Black', color: '#3A61D9' },
+  badgesSection: { width: '100%', gap: 8 },
+  badgesSectionTitle: { fontSize: 14, fontFamily: 'NotoSansKR_700Bold', color: '#1B2340', textAlign: 'center' },
+  badgesRow: { flexDirection: 'row', justifyContent: 'center', gap: 8, flexWrap: 'wrap' },
+  badgeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFF7E6',
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1.5,
+    borderColor: '#FFC531',
+  },
+  badgeChipEmoji: { fontSize: 18 },
+  badgeChipName: { fontSize: 13, fontFamily: 'NotoSansKR_700Bold', color: '#FFC531' },
+  resultMsg: { fontSize: 14, color: '#4A5375', textAlign: 'center' },
+  btn: {
+    backgroundColor: '#4D7CFE',
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 32,
+    width: '100%',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  btnOutline: { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: '#4D7CFE' },
+  btnText: { color: '#fff', fontFamily: 'NotoSansKR_700Bold', fontSize: 15 },
 });
