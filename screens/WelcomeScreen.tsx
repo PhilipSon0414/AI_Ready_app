@@ -23,49 +23,25 @@ export default function WelcomeScreen({ onLogin, onSignup }: Props) {
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.inner} showsVerticalScrollIndicator={false}>
-        {/* 바보로봇 코딩 안내 배너 — 최상단 */}
-        <TouchableOpacity
-          style={styles.baboBanner}
-          onPress={() => nav.navigate('BaboRobot', { stageIndex: 0 })}
-          activeOpacity={0.85}
-        >
-          <View style={styles.baboBannerIconBox}>
-            <MaterialCommunityIcons name="robot" size={22} color={COLORS.ink} />
-          </View>
-          <View style={styles.baboBannerBody}>
-            <Text style={styles.baboBannerTitle}>바보로봇 코딩 — NEW!</Text>
-            <Text style={styles.baboBannerDesc}>
-              명령을 그대로만 따르는 바보로봇과 함께{'\n'}알고리즘 사고를 재미있게 배워요!
-            </Text>
-          </View>
-          <MaterialCommunityIcons name="chevron-right" size={24} color="#7EE8B2" />
-        </TouchableOpacity>
+        <View style={styles.spacerTop} />
 
         {/* 마스코트 + 타이틀 */}
         <View style={styles.mascotBox}>
-          <MaterialCommunityIcons name="robot-happy" size={64} color="#fff" />
+          <MaterialCommunityIcons name="robot-happy" size={56} color="#fff" />
         </View>
         <Text style={styles.title}>AI Ready</Text>
-        <Text style={styles.tagline}>AI 완전 초보부터{'\n'}코드 마스터까지</Text>
+        <Text style={styles.tagline}>AI 완전 초보부터 코드 마스터까지</Text>
 
-        {/* 스탯 3칸 */}
-        <View style={styles.cardRow}>
-          <View style={styles.card}>
-            <MaterialCommunityIcons name="target" size={26} color={COLORS.danger} />
-            <Text style={styles.cardValue}>12문항</Text>
-            <Text style={styles.cardLabel}>진단</Text>
-          </View>
-          <View style={styles.card}>
-            <MaterialCommunityIcons name="note-edit-outline" size={26} color={COLORS.primary} />
-            <Text style={styles.cardValue}>3가지</Text>
-            <Text style={styles.cardLabel}>학습법</Text>
-          </View>
-          <View style={styles.card}>
-            <MaterialCommunityIcons name="trophy-outline" size={26} color={COLORS.warning} />
-            <Text style={styles.cardValue}>8단계</Text>
-            <Text style={styles.cardLabel}>레벨</Text>
-          </View>
+        {/* 핵심 정보 한 줄 */}
+        <View style={styles.infoRow}>
+          <Text style={styles.infoText}>12문항 진단</Text>
+          <View style={styles.infoDot} />
+          <Text style={styles.infoText}>3가지 학습법</Text>
+          <View style={styles.infoDot} />
+          <Text style={styles.infoText}>8단계 레벨</Text>
         </View>
+
+        <View style={styles.spacerMid} />
 
         {/* CTA */}
         <Button3D
@@ -76,12 +52,12 @@ export default function WelcomeScreen({ onLogin, onSignup }: Props) {
           style={styles.btnWrap}
         >
           <View style={styles.btnInner}>
-            <Text style={styles.primaryBtnText}>회원가입</Text>
+            <Text style={styles.primaryBtnText}>시작하기</Text>
           </View>
         </Button3D>
 
-        <TouchableOpacity style={styles.secondaryBtn} onPress={onLogin} activeOpacity={0.85}>
-          <Text style={styles.secondaryBtnText}>로그인</Text>
+        <TouchableOpacity style={styles.ghostBtn} onPress={onLogin} activeOpacity={0.8}>
+          <Text style={styles.ghostBtnText}>이미 계정이 있어요</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -89,6 +65,20 @@ export default function WelcomeScreen({ onLogin, onSignup }: Props) {
           onPress={() => nav.navigate('DiagnosticIntro')}
         >
           <Text style={styles.textBtnText}>비회원으로 시작하기</Text>
+        </TouchableOpacity>
+
+        {/* 바보로봇 코딩 — 컴팩트 링크 */}
+        <TouchableOpacity
+          style={styles.baboLink}
+          onPress={() => nav.navigate('BaboRobot', { stageIndex: 0 })}
+          activeOpacity={0.8}
+        >
+          <MaterialCommunityIcons name="robot-outline" size={16} color={COLORS.primaryDark} />
+          <Text style={styles.baboLinkText}>바보로봇 코딩 체험하기</Text>
+          <View style={styles.newChip}>
+            <Text style={styles.newChipText}>NEW</Text>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={16} color={COLORS.faint} />
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
@@ -98,99 +88,71 @@ export default function WelcomeScreen({ onLogin, onSignup }: Props) {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   inner: {
+    flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 32,
-    paddingTop: 40,
-    paddingBottom: 40,
+    paddingVertical: 32,
   },
-  baboBanner: {
-    backgroundColor: COLORS.ink,
-    borderRadius: 22,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '100%',
-    maxWidth: 380,
-    gap: 12,
-    marginBottom: 36,
-    boxShadow: `0 5px 0 ${COLORS.inkDark}`,
-  },
-  baboBannerIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
-    backgroundColor: '#7EE8B2',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  baboBannerBody: { flex: 1 },
-  baboBannerTitle: { color: '#7EE8B2', fontFamily: FONTS.black, fontSize: 13, marginBottom: 4 },
-  baboBannerDesc: {
-    color: 'rgba(255,255,255,0.75)',
-    fontSize: 12,
-    lineHeight: 17,
-    fontFamily: FONTS.regular,
-  },
+  spacerTop: { flex: 1.2 },
+  spacerMid: { flex: 1 },
   mascotBox: {
-    width: 112,
-    height: 112,
-    borderRadius: 34,
+    width: 96,
+    height: 96,
+    borderRadius: 30,
     backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 18,
-    boxShadow: `0 7px 0 ${COLORS.primaryDark}`,
+    marginBottom: 20,
+    boxShadow: `0 6px 0 ${COLORS.primaryDark}`,
   },
-  title: { fontSize: 38, fontFamily: FONTS.title, color: COLORS.ink, marginBottom: 8 },
+  title: { fontSize: 40, fontFamily: FONTS.title, color: COLORS.ink, marginBottom: 10 },
   tagline: {
-    fontSize: 16,
+    fontSize: 15,
     color: COLORS.muted,
     fontFamily: FONTS.bold,
     textAlign: 'center',
-    lineHeight: 24,
-    marginBottom: 36,
+    marginBottom: 18,
   },
-  cardRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 36,
-    width: '100%',
-    maxWidth: 380,
-  },
-  card: {
-    borderWidth: 2,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    borderRadius: 18,
-    paddingVertical: 16,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    flex: 1,
-    gap: 4,
-  },
-  cardValue: { fontSize: 15, fontFamily: FONTS.black, color: COLORS.ink },
-  cardLabel: { fontSize: 11, color: COLORS.muted, fontFamily: FONTS.bold },
-  btnWrap: { width: '100%', maxWidth: 380, marginBottom: 12 },
-  btnInner: { paddingVertical: 15, alignItems: 'center' },
+  infoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  infoText: { fontSize: 13, color: COLORS.faint, fontFamily: FONTS.bold },
+  infoDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: COLORS.faint },
+  btnWrap: { width: '100%', maxWidth: 380, marginBottom: 10 },
+  btnInner: { paddingVertical: 16, alignItems: 'center' },
   primaryBtnText: { color: '#fff', fontSize: 16, fontFamily: FONTS.black },
-  secondaryBtn: {
-    backgroundColor: COLORS.surface,
+  ghostBtn: {
+    backgroundColor: COLORS.primaryTint,
     borderRadius: 16,
     paddingVertical: 15,
     alignItems: 'center',
     width: '100%',
     maxWidth: 380,
-    borderWidth: 2,
-    borderBottomWidth: 4,
-    borderColor: COLORS.primary,
   },
-  secondaryBtnText: { color: COLORS.primaryDark, fontSize: 16, fontFamily: FONTS.black },
-  textBtn: { marginTop: 20, paddingVertical: 12, paddingHorizontal: 16, minHeight: 44 },
+  ghostBtnText: { color: COLORS.primaryDark, fontSize: 15, fontFamily: FONTS.black },
+  textBtn: { marginTop: 14, paddingVertical: 10, paddingHorizontal: 16, minHeight: 44 },
   textBtnText: {
     color: COLORS.muted,
     fontSize: 14,
     fontFamily: FONTS.bold,
     textDecorationLine: 'underline',
   },
+  baboLink: {
+    marginTop: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    borderRadius: 999,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  baboLinkText: { fontSize: 13, color: COLORS.primaryDark, fontFamily: FONTS.bold },
+  newChip: {
+    backgroundColor: COLORS.danger,
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  newChipText: { fontSize: 9, color: '#fff', fontFamily: FONTS.black, letterSpacing: 0.5 },
 });
